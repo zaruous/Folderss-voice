@@ -1,20 +1,51 @@
 # Folderss Voice
 
 [Folderss](https://github.com/zaruous/Folderss) 파일 관리자용 녹음기 플러그인입니다.
-[Folderss 플러그인 템플릿](https://github.com/zaruous/FolderssPLuginTemplate)에서 시작했습니다. 빌드·등록·화면 시험·릴리스 방법은 템플릿 README와 같습니다.
+[Folderss 플러그인 템플릿](https://github.com/zaruous/FolderssPLuginTemplate)에서 시작했습니다. 등록·화면 시험·릴리스 방법은 템플릿 README와 같습니다.
 
-## 빌드
+설계와 단계 계획: [`docs/design.md`](docs/design.md) · 화면 미리보기(브라우저): [`docs/ui-poc.html`](docs/ui-poc.html)
+
+## 기능 (1단계)
+
+| 기능 | 내용 |
+|---|---|
+| 장치 | Windows 녹음 장치 선택(기본 장치는 Windows 설정을 따라감), ↻ 새로 고침 |
+| 모니터링 | 녹음하지 않을 때도 레벨 미터와 주파수 보기. **화면이 보일 때만** 마이크를 연다. 끄면 마이크를 닫는다 |
+| 시각화 | 스펙트로그램(시간×주파수, 약 10초), 스펙트럼, 파형. 세로축 50 Hz~8 kHz 로그 |
+| 레벨·게인 | 피크 미터, 피크 유지, 클리핑(CLIP) 표시. 녹음 게인 0~+24 dB(녹음 파일에만 적용 — Windows 마이크 볼륨은 바꾸지 않음) |
+| 녹음 | 녹음 / 일시정지·재개 / 중지. 16-bit PCM 모노 WAV, 장치 샘플레이트. 일시정지 구간은 파일에 들어가지 않음 |
+| 녹음 파일(오른쪽) | 최근 것부터, 길이·크기 표시. 재생·위치 이동, 이름 변경, 휴지통으로 삭제, 탐색기에서 보기, 폴더 바꾸기 |
+| 복구 | 1초마다 헤더를 갱신해, Folderss가 비정상 종료돼도 그때까지 녹음이 남는다. 그런 파일은 "복구 필요"로 표시되고 `복구`로 고친다 |
+
+단축키(플러그인 화면 안): `Space` 녹음·일시정지, `Ctrl+.` 중지. 기본 저장 폴더: `내 음악\Folderss Recordings`.
+
+**주의**: 창(또는 퍼스펙티브)을 닫으면 녹음을 저장하고 멈춥니다. 퍼스펙티브에서 다른 화면으로 전환만 하면 녹음은 계속됩니다.
+
+자막(2단계), 노이즈 제거·화자 분리·LLM 연동(3단계)은 아직 없습니다.
+
+## 빌드·시험
 
 ```powershell
-dotnet build src/FolderssVoice
+dotnet build src/FolderssVoice                 # → src/FolderssVoice/bin/Debug/net8.0-windows/FolderssVoice.zip
+dotnet test tests/FolderssVoice.Tests          # 오디오 핵심 단위 시험 (Linux에서도 실행)
+pwsh scripts/ui-test.ps1                       # 화면 시험 (Windows, 숨은 데스크톱)
 ```
 
-결과: `src/FolderssVoice/bin/Debug/net8.0-windows/FolderssVoice.zip` → Folderss `⋯ 메뉴 > 설정 > 플러그인 > 플러그인 찾기…`로 등록
+zip을 Folderss `⋯ 메뉴 > 설정 > 플러그인 > 플러그인 찾기…`로 등록하고 `⋯ 메뉴 > 플러그인 > 녹음기`로 실행합니다.
+zip에는 `NAudio.*.dll`과 `FolderssVoice.deps.json`이 함께 들어 있어야 합니다(Folderss가 의존 DLL을 `.deps.json`으로 찾음).
 
 ## 폴더 구조
 
 | 경로 | 내용 |
 |---|---|
-| `src/FolderssVoice/` | 플러그인 코드, `plugin.json` |
-| `tests/FolderssVoice.UiTests/` | 헤드리스 화면 시험(Windows 전용, `pwsh scripts/ui-test.ps1`) |
-| `contract/Folderss.PluginContract/` | Folderss 계약 사본(컴파일용, zip에 넣지 않음) |
+| `src/FolderssVoice/Core/` | FFT·샘플 변환·WAV 쓰기·파일 목록/복구 (WPF·NAudio 없음 → 단위 시험 대상) |
+| `src/FolderssVoice/Platform/` | WASAPI 캡처, 재생, 휴지통 (Windows 전용, NAudio) |
+| `src/FolderssVoice/RecorderView.cs` | 화면 |
+| `tests/FolderssVoice.Tests/` | 단위 시험 (net8.0, `Core` 소스 링크) |
+| `tests/FolderssVoice.UiTests/` | 헤드리스 화면 시험 (Windows 전용) |
+| `contract/Folderss.PluginContract/` | Folderss 계약 사본 (컴파일용, zip에 넣지 않음) |
+| `docs/` | 설계서, UI 미리보기 |
+
+## 의존성
+
+[NAudio](https://github.com/naudio/NAudio) 2.2.1 (`NAudio.Wasapi`, `NAudio.WinMM`, MIT).
