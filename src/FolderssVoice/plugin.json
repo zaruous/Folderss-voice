@@ -1,0 +1,9 @@
+{
+  "id": "zaruous.folderss-voice",
+  "name": "녹음기",
+  "version": "0.1.0",
+  "description": "마이크 녹음, 주파수 모니터링, 자막",
+  "assembly": "FolderssVoice.dll",
+  "type": "FolderssVoice.FolderssVoicePlugin",
+  "hasSettings": false
+}
