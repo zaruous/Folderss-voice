@@ -136,6 +136,7 @@ namespace FolderssVoice
             var speakerRow = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
             _overlapCheck = Id(new CheckBox { Content = "잘라낼 때 겹친 구간 포함", VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 4, 0, 0),
                 ToolTip = "두 사람이 동시에 말한 구간에는 다른 사람 목소리가 함께 들어 있습니다. 기본은 뺍니다." }, "OverlapCheck");
+            _overlapCheck.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
             DockPanel.SetDock(_overlapCheck, Dock.Right);
             speakerRow.Children.Add(_overlapCheck);
             _speakers = Id(new WrapPanel(), "SpeakerPanel");
@@ -311,6 +312,8 @@ namespace FolderssVoice
                     row.Children.Add(tag);
                 }
                 var text = new TextBox { Text = line.Text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, BorderThickness = new Thickness(0), Background = Brushes.Transparent };
+                text.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
+                text.SetResourceReference(TextBox.CaretBrushProperty, "PrimaryText");
                 text.LostFocus += (o, e) =>
                 {
                     if (text.Text == line.Text)

@@ -102,7 +102,10 @@ namespace FolderssVoice
         {
             var s = ApiSettings.Load(_m);
             var panel = new StackPanel { Margin = new Thickness(16), MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left };
-            panel.Children.Add(new TextBlock { Text = "외부 인식 서버 (OpenAI 호환)", FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 0, 0, 6) });
+            // 설정 창은 탭 내용에 글자색을 물려주지 않는다 — 모든 글과 테마 스타일이 없는 컨트롤(PasswordBox·CheckBox)에 테마 색을 직접 연결한다
+            var title = new TextBlock { Text = "외부 인식 서버 (OpenAI 호환)", FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 0, 0, 6) };
+            title.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
+            panel.Children.Add(title);
             panel.Children.Add(Note("자막을 만들 때 받아쓰기를 이 PC의 모델 대신 서버에 맡깁니다. 화자 나누기는 이 PC에서 하고, 줄마다 잘라낸 소리만 서버로 보냅니다.\n"
                 + "비워 두면 녹음은 PC 밖으로 나가지 않습니다."));
             _name = Field(panel, "이름 (선택 항목에 보일 이름)", s.Name, "ApiName", "예: 사내 Whisper");
@@ -110,10 +113,17 @@ namespace FolderssVoice
             _model = Field(panel, "모델 이름 (비우면 whisper-1)", s.Model, "ApiModel", "요청의 model 필드로 보냅니다");
             panel.Children.Add(Label("API 키 (필요 없는 서버면 비움)"));
             _key = new PasswordBox { Password = s.ApiKey, Margin = new Thickness(0, 2, 0, 2) };
+            _key.SetResourceReference(Control.BackgroundProperty, "ControlBackground");
+            _key.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
+            _key.SetResourceReference(Control.BorderBrushProperty, "BorderBrush");
+            _key.SetResourceReference(PasswordBox.CaretBrushProperty, "PrimaryText");
             AutomationProperties.SetAutomationId(_key, "ApiKey");
             panel.Children.Add(_key);
             panel.Children.Add(Note("키는 Windows 계정으로 암호화해 저장합니다(다른 PC로 설정을 복사하면 다시 입력해야 합니다)."));
-            _allowed = new CheckBox { IsChecked = s.Allowed, Margin = new Thickness(0, 12, 0, 4), Content = new TextBlock { Text = "이 서버로 녹음(잘라낸 소리)을 전송하는 것을 허용합니다", TextWrapping = TextWrapping.Wrap } };
+            var allowText = new TextBlock { Text = "이 서버로 녹음(잘라낸 소리)을 전송하는 것을 허용합니다", TextWrapping = TextWrapping.Wrap };
+            allowText.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
+            _allowed = new CheckBox { IsChecked = s.Allowed, Margin = new Thickness(0, 12, 0, 4), Content = allowText };
+            _allowed.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
             AutomationProperties.SetAutomationId(_allowed, "ApiAllowed");
             panel.Children.Add(_allowed);
             panel.Children.Add(Note("허용해도 자동으로 보내지 않습니다. 자막 패널에서 이 서버를 골라 [자막 만들기]를 누를 때만 보냅니다.\n"
@@ -139,6 +149,9 @@ namespace FolderssVoice
         {
             host.Children.Add(Label(label));
             var box = new TextBox { Text = value ?? "", Margin = new Thickness(0, 2, 0, 2) };
+            box.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
+            box.SetResourceReference(Control.BackgroundProperty, "ControlBackground");
+            box.SetResourceReference(Control.BorderBrushProperty, "BorderBrush");
             AutomationProperties.SetAutomationId(box, id);
             host.Children.Add(box);
             host.Children.Add(Note(hint));
@@ -147,7 +160,9 @@ namespace FolderssVoice
 
         private static TextBlock Label(string text)
         {
-            return new TextBlock { Text = text, Margin = new Thickness(0, 8, 0, 0) };
+            var t = new TextBlock { Text = text, Margin = new Thickness(0, 8, 0, 0) };
+            t.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
+            return t;
         }
 
         private static TextBlock Note(string text)

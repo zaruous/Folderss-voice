@@ -137,6 +137,8 @@ namespace FolderssVoice
         private void Build(double gainDb)
         {
             Margin = new Thickness(0);
+            // 담기는 곳(팝업·퍼스펙티브)이 글자색을 물려주지 않아도 테마 색이 되게 한다
+            SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "PrimaryText");
             ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 360 });
             ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) });
 
@@ -154,6 +156,7 @@ namespace FolderssVoice
             refresh.Click += (s, e) => LoadDevices();
             _monitorCheck = Id(new CheckBox { Content = "모니터링", IsChecked = _monitorOn, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0),
                 ToolTip = "녹음하지 않을 때도 마이크를 열어 레벨과 주파수를 보여 줍니다. 화면이 보일 때만 열립니다." }, "MonitorCheck");
+            _monitorCheck.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
             _monitorCheck.Click += (s, e) =>
             {
                 _monitorOn = _monitorCheck.IsChecked == true;
@@ -356,6 +359,7 @@ namespace FolderssVoice
         private void AddMode(Panel host, VizMode mode, string text, string id)
         {
             var rb = Id(new RadioButton { Content = text, GroupName = "viz-" + GetHashCode(), IsChecked = _mode == mode, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }, id);
+            rb.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
             rb.Checked += (s, e) =>
             {
                 _mode = mode;

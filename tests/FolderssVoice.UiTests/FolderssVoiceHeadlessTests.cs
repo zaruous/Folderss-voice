@@ -152,6 +152,55 @@ namespace FolderssVoice.UiTests
             }
         }
 
+        /// <summary>
+        /// 설정 탭의 글은 모두 테마 색(PrimaryText·SecondaryText)이어야 한다. Folderss 설정 창은 탭 내용에 글자색을 물려주지 않아서,
+        /// 연결하지 않은 글은 기본 검정으로 나와 어두운 테마에서 보이지 않는다(Black 테마에서 실제로 났던 문제).
+        /// 글자색을 물려주지 않는 창(Foreground 지정 없음)에 담아 본다.
+        /// </summary>
+        [UiFact]
+        public async Task SettingsPage_AllTextUsesThemeColors()
+        {
+            var ui = UiThread.Instance;
+            var plugin = PluginUnderTest.Load(ui);
+            Assert.Single(plugin.Manager.SettingsPages);
+            Window window = null;
+            try
+            {
+                window = ui.Run(() =>
+                {
+                    var w = new Window { Width = 640, Height = 520, Content = plugin.Manager.SettingsPages[0].CreateView(), Title = "설정 탭 시험", ShowActivated = false };
+                    w.SetResourceReference(Control.BackgroundProperty, "PanelBackground");
+                    w.Show();
+                    return w;
+                });
+                await ui.WaitUntil(() => window.IsLoaded, Wait, "설정 탭 표시");
+                foreach (var theme in new[] { "Black", "Light" })
+                {
+                    ui.Run(() =>
+                    {
+                        plugin.ApplyTheme(theme);
+                        var allowed = new[] { "PrimaryText", "SecondaryText" }.Select(k => ((SolidColorBrush)Application.Current.FindResource(k)).Color).ToList();
+                        var texts = Ui.FindAll<TextBlock>(window, t => !string.IsNullOrWhiteSpace(t.Text));
+                        Assert.True(texts.Count >= 8, "설정 탭의 글 수: " + texts.Count);
+                        foreach (var t in texts)
+                            Assert.True(allowed.Contains(((SolidColorBrush)t.Foreground).Color), theme + " 테마에서 테마 색이 아닌 글: " + t.Text);
+                        foreach (var c in new Control[] { Ui.ById<PasswordBox>(window, "ApiKey"), Ui.ById<CheckBox>(window, "ApiAllowed"), Ui.ById<TextBox>(window, "ApiUrl") })
+                            Assert.Equal(allowed[0], ((SolidColorBrush)c.Foreground).Color);
+                    });
+                    _out.WriteLine("캡처: " + ui.Run(() => Ui.Snap(window, plugin.ShotFolder, "settings-" + theme)));
+                }
+                Assert.Empty(ui.TakeErrors());
+            }
+            finally
+            {
+                ui.Run(() =>
+                {
+                    plugin.ApplyTheme("Black");
+                    Ui.Close(window);
+                });
+            }
+        }
+
         private static void WriteWav(string path, int sampleRate, int dataBytes, int declared)
         {
             using (var w = new BinaryWriter(File.Create(path)))
