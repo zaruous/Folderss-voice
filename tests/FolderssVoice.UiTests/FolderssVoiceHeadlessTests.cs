@@ -184,7 +184,9 @@ namespace FolderssVoice.UiTests
                         Assert.True(texts.Count >= 8, "설정 탭의 글 수: " + texts.Count);
                         foreach (var t in texts)
                             Assert.True(allowed.Contains(((SolidColorBrush)t.Foreground).Color), theme + " 테마에서 테마 색이 아닌 글: " + t.Text);
-                        foreach (var c in new Control[] { Ui.ById<PasswordBox>(window, "ApiKey"), Ui.ById<CheckBox>(window, "ApiAllowed"), Ui.ById<TextBox>(window, "ApiUrl") })
+                        // 실시간 자막 문맥 개수: 기본 0(넣지 않음)
+                        Assert.Equal(0, Ui.ById<ComboBox>(window, "LiveCaptionContext").SelectedIndex);
+                        foreach (var c in new Control[] { Ui.ById<PasswordBox>(window, "ApiKey"), Ui.ById<CheckBox>(window, "ApiAllowed"), Ui.ById<TextBox>(window, "ApiUrl"), Ui.ById<ComboBox>(window, "LiveCaptionContext") })
                             Assert.Equal(allowed[0], ((SolidColorBrush)c.Foreground).Color);
                     });
                     _out.WriteLine("캡처: " + ui.Run(() => Ui.Snap(window, plugin.ShotFolder, "settings-" + theme)));

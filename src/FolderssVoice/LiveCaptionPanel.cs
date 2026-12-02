@@ -26,6 +26,8 @@ namespace FolderssVoice
     internal sealed class LiveCaptionPanel : Border
     {
         public const string KeyLiveCaption = "liveCaption";
+        /// <summary>실시간 자막 문맥: 앞에서 받아쓴 글 몇 개를 다음 요청의 prompt로 넘길지("0"~"5", 없으면 0). 설정 > 녹음기 탭에서 고른다.</summary>
+        public const string KeyContextCaptions = "liveCaption.contextCaptions";
         public const string LiveSuffix = LiveCaptionText.Suffix;
         private const int MaxLines = 300;
         private static readonly FontFamily Mono = new FontFamily("Cascadia Mono, Consolas, Courier New");
@@ -181,7 +183,7 @@ namespace FolderssVoice
             var api = ApiSettings.Load(_m);
             if (!api.Usable)
                 return;
-            var live = new LiveCaptioner(sampleRate, new OpenAiTranscriber(Http(), api.Endpoint, api.Model, "ko", api.ApiKey));
+            var live = new LiveCaptioner(sampleRate, new OpenAiTranscriber(Http(), api.Endpoint, api.Model, "ko", api.ApiKey), contextCaptions: ContextCaptions(_m));
             live.Caption += c => Dispatcher.BeginInvoke(new Action(() => OnCaption(live, c)));
             live.Problem += (message, fatal) => Dispatcher.BeginInvoke(new Action(() => OnProblem(live, message, fatal)));
             _rate = sampleRate;
@@ -324,6 +326,21 @@ namespace FolderssVoice
         }
 
         // ───────────────────────── 공통 ─────────────────────────
+
+        /// <summary>저장된 문맥 개수(0~5). 없거나 잘못된 값이면 0.</summary>
+        internal static int ContextCaptions(IPluginManager m)
+        {
+            try
+            {
+                int n;
+                return int.TryParse(m.GetSetting(KeyContextCaptions), NumberStyles.Integer, CultureInfo.InvariantCulture, out n)
+                    ? Math.Max(0, Math.Min(LiveCaptioner.MaxContextCaptions, n)) : 0;
+            }
+            catch (Exception)
+            {
+                return 0;
+            }
+        }
 
         private string Setting()
         {

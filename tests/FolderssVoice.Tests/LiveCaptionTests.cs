@@ -676,12 +676,12 @@ namespace FolderssVoice.Tests
             }
         }
 
-        private static List<string> RunPrompts(Func<int, string> answer, int utterances)
+        private static List<string> RunPrompts(Func<int, string> answer, int utterances, int contextCaptions)
         {
             var bursts = Enumerable.Range(0, utterances).Select(i => (1.0 + 3 * i, 2.0 + 3 * i, -20.0)).ToArray();
             var x = Signal.Make(16000, 3 * utterances + 2, -70, bursts);
             var recognizer = new RecordingRecognizer(answer);
-            using (var live = new LiveCaptioner(16000, recognizer, SpeechChunkerTests.NoMerge()))
+            using (var live = new LiveCaptioner(16000, recognizer, SpeechChunkerTests.NoMerge(), contextCaptions: contextCaptions))
             {
                 PushInBlocks(live, x, 16000);
                 live.Complete();
@@ -692,30 +692,56 @@ namespace FolderssVoice.Tests
         }
 
         [Fact]
-        public void Prompt_PreviousTextIsPassedToNextRequest()
+        public void Prompt_OffByDefault()
         {
-            var prompts = RunPrompts(n => "말" + n, 3);
-            Assert.Equal(new[] { null, "말0", "말0 말1" }, prompts);
+            // 기본(0개): 앞 글을 넘기지 않는다
+            var recognizer = new RecordingRecognizer(n => "말" + n);
+            var x = Signal.Make(16000, 8, -70, (1, 2, -20), (4, 5, -20));
+            using (var live = new LiveCaptioner(16000, recognizer, SpeechChunkerTests.NoMerge()))
+            {
+                PushInBlocks(live, x, 16000);
+                live.Complete();
+                Assert.True(live.Completion.Wait(Wait));
+            }
+            Assert.Equal(new string[] { null, null }, recognizer.Prompts);
+            Assert.Equal(new string[] { null, null, null }, RunPrompts(n => "말" + n, 3, 0));
+        }
+
+        [Theory]
+        [InlineData(1, new[] { null, "말0", "말1", "말2" })]
+        [InlineData(2, new[] { null, "말0", "말0 말1", "말1 말2" })]
+        [InlineData(5, new[] { null, "말0", "말0 말1", "말0 말1 말2" })]
+        public void Prompt_PassesLastNCaptions(int count, string[] expected)
+        {
+            Assert.Equal(expected, RunPrompts(n => "말" + n, 4, count));
+        }
+
+        [Fact]
+        public void Prompt_CountClampedTo0To5()
+        {
+            var prompts = RunPrompts(n => "말" + n, 7, 99);
+            Assert.Equal("말1 말2 말3 말4 말5", prompts[6]);          // 최대 5개
+            Assert.All(RunPrompts(n => "말" + n, 3, -3), p => Assert.Null(p));
         }
 
         [Fact]
         public void Prompt_SkipsFailedAndEmptyResults()
         {
-            // 0: 글, 1: 실패, 2: 빈 글, 3: 글 → 문맥에는 0번 글만 이어진다
-            var prompts = RunPrompts(n => n == 1 ? "!" : n == 2 ? "  " : "말" + n, 5);
+            // 0: 글, 1: 실패, 2: 빈 글, 3: 글 → 문맥에는 글이 나온 것만 이어진다
+            var prompts = RunPrompts(n => n == 1 ? "!" : n == 2 ? "  " : "말" + n, 5, 2);
             Assert.Equal(new[] { null, "말0", "말0", "말0", "말0 말3" }, prompts);
         }
 
         [Fact]
-        public void Prompt_KeepsOnlyRecentTail()
+        public void Prompt_CappedAtMaxChars()
         {
-            // 한 번에 90자씩: 문맥은 200자를 넘지 않고, 가장 최근 글로 끝나며, 낱말 중간에서 시작하지 않는다
-            string Word(int n) => string.Join(" ", Enumerable.Repeat("문장" + n + "번", 15));      // 89자
-            var prompts = RunPrompts(Word, 5);
+            // 한 번에 89자씩, 5개: 합치면 300자를 넘으므로 끝부분만, 낱말 중간에서 시작하지 않게
+            string Word(int n) => string.Join(" ", Enumerable.Repeat("문장" + n + "번", 15));
+            var prompts = RunPrompts(Word, 5, 5);
             Assert.All(prompts.Skip(1), p => Assert.True(p.Length <= LiveCaptioner.MaxPromptChars, "길이 " + p.Length));
+            Assert.Equal(Word(2) + " " + Word(3), RunPrompts(Word, 5, 2)[4]);      // 2개면 자르지 않는다(179자)
             Assert.EndsWith(Word(3), prompts[4]);
             Assert.StartsWith("문장", prompts[4]);
-            Assert.DoesNotContain("문장0번", prompts[4]);
             Assert.Equal("다 라", LiveCaptioner.Tail("가나 다 라", 4));
             Assert.Equal("abc", LiveCaptioner.Tail("abc", 4));
         }

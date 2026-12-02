@@ -57,15 +57,21 @@ namespace FolderssVoice.Core
     /// <summary>
     /// 실시간 자막(비동기, 말 단위). 캡처 스레드는 <see cref="Push"/>로 소리를 복사해 넣기만 한다.
     /// 백그라운드 두 단계: ① 말 구간 나누기(<see cref="SpeechChunker"/>) → ② 16 kHz로 바꿔 인식기에 하나씩 보냄.
-    /// ②가 하나씩 차례로 보내므로 글은 말한 순서대로 나온다. 보낼 때 지금까지 인식한 글의 끝부분(약 200자)을 문맥(prompt)으로 함께 넘긴다
-    /// — 문장 중간에서 끊긴 조각의 낱말을 앞 글에 맞춰 이어 맞추게(측정: 30.2% → 20.8%, 합치기·쉼 조정과 함께). 서버가 따라오지 못하면 가장 오래된 대기 조각부터 버린다.
+    /// ②가 하나씩 차례로 보내므로 글은 말한 순서대로 나온다. <c>contextCaptions</c>가 1 이상이면 바로 앞에서 받아쓴 글 그만큼을
+    /// 문맥(prompt)으로 함께 넘긴다(기본 0 = 넘기지 않음 — 대본 낭독에서는 나아졌지만 무관한 문장이 이어지는 대화에서는
+    /// 앞 글에 끌려가 크게 나빠져, 당분간 끄고 설정에서 고르게 한다). 서버가 따라오지 못하면 가장 오래된 대기 조각부터 버린다.
     /// 이벤트는 백그라운드 스레드에서 온다(화면은 Dispatcher로 넘길 것). 처리기 예외는 삼킨다 — 호스트(Folderss)를 죽이지 않게.
     /// </summary>
     public sealed class LiveCaptioner : IDisposable
     {
         public const int RecognizerRate = 16000;
-        /// <summary>문맥으로 넘기는 앞 글의 최대 길이(글자). Whisper의 prompt는 짧을수록 덜 끌려간다.</summary>
-        public const int MaxPromptChars = 200;
+        /// <summary>
+        /// 문맥으로 넘기는 글의 최대 길이(글자). faster-whisper는 prompt를 223토큰까지만 쓰고(한국어 약 340자) 넘는 앞부분을 버리므로
+        /// 그보다 조금 짧게 끝부분만 보낸다.
+        /// </summary>
+        public const int MaxPromptChars = 300;
+        /// <summary>문맥으로 넘길 수 있는 앞 글(줄) 개수의 최대.</summary>
+        public const int MaxContextCaptions = 5;
 
         private sealed class Block
         {
@@ -92,14 +98,17 @@ namespace FolderssVoice.Core
         private readonly List<Mark> _marks = new List<Mark>();
         private readonly int _maxFailures;
         private int _pending, _dropped, _failures;
-        private string _context = "";          // 지금까지 인식한 글(끝부분만 유지) — 인식 단계 전용
+        private readonly int _contextCaptions;
+        private readonly Queue<string> _context = new Queue<string>();   // 바로 앞에서 받아쓴 글(최대 _contextCaptions개) — 인식 단계 전용
         private long _fed;
 
         /// <param name="inputRate">Push로 넣는 소리의 샘플레이트(장치 샘플레이트)</param>
         /// <param name="maxPendingChunks">인식을 기다리는 말 조각 최대 개수. 넘치면 가장 오래된 것부터 버린다</param>
         /// <param name="maxConsecutiveFailures">연달아 이만큼 실패하면 멈춘다(서버가 꺼졌을 때 계속 보내지 않게)</param>
-        public LiveCaptioner(int inputRate, ISpeechRecognizer recognizer, SpeechChunkerOptions options = null, int maxPendingChunks = 8, int maxConsecutiveFailures = 3)
+        /// <param name="contextCaptions">앞에서 받아쓴 글 몇 개를 다음 요청의 문맥(prompt)으로 넘길지. 0이면 넘기지 않는다(0~5)</param>
+        public LiveCaptioner(int inputRate, ISpeechRecognizer recognizer, SpeechChunkerOptions options = null, int maxPendingChunks = 8, int maxConsecutiveFailures = 3, int contextCaptions = 0)
         {
+            _contextCaptions = Math.Max(0, Math.Min(MaxContextCaptions, contextCaptions));
             _rate = inputRate;
             _recognizer = recognizer ?? throw new ArgumentNullException(nameof(recognizer));
             _chunker = new SpeechChunker(inputRate, options);
@@ -228,11 +237,16 @@ namespace FolderssVoice.Core
                         try
                         {
                             var samples = _rate == RecognizerRate ? item.Chunk.Samples : WavAudio.Resample(item.Chunk.Samples, _rate, RecognizerRate);
-                            string prompt = _context.Length > 0 ? _context : null;
+                            string prompt = _context.Count > 0 ? Tail(string.Join(" ", _context), MaxPromptChars) : null;
                             string text = (await _recognizer.RecognizeAsync(samples, RecognizerRate, token, prompt).ConfigureAwait(false) ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
                             _failures = 0;
-                            if (text.Length > 0)
-                                _context = Tail(_context.Length == 0 ? text : _context + " " + text, MaxPromptChars);   // 빈 글·실패한 조각은 문맥에 넣지 않는다
+                            if (text.Length > 0 && _contextCaptions > 0)
+                            {
+                                // 빈 글·실패한 조각은 문맥에 넣지 않는다
+                                _context.Enqueue(text);
+                                while (_context.Count > _contextCaptions)
+                                    _context.Dequeue();
+                            }
                             if (text.Length > 0)
                                 Raise(new LiveCaption
                                 {

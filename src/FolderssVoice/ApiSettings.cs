@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Windows;
@@ -93,6 +94,7 @@ namespace FolderssVoice
         private TextBox _name, _url, _model;
         private PasswordBox _key;
         private CheckBox _allowed;
+        private ComboBox _context;
 
         public ApiSettingsPage(IPluginManager manager) { _m = manager; }
 
@@ -128,6 +130,18 @@ namespace FolderssVoice
             panel.Children.Add(_allowed);
             panel.Children.Add(Note("허용해도 자동으로 보내지 않습니다. 자막 패널에서 이 서버를 골라 [자막 만들기]를 누를 때만 보냅니다.\n"
                 + "http:// 주소는 암호화되지 않습니다 — 사내망 서버에만 쓰세요."));
+
+            panel.Children.Add(Label("실시간 자막 문맥 (앞 글 개수)"));
+            _context = new ComboBox { Width = 200, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 2) };
+            AutomationProperties.SetAutomationId(_context, "LiveCaptionContext");
+            _context.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
+            for (int n = 0; n <= LiveCaptioner.MaxContextCaptions; n++)
+                _context.Items.Add(n == 0 ? "0 — 넣지 않음 (기본)" : n + "개");
+            _context.SelectedIndex = LiveCaptionPanel.ContextCaptions(_m);
+            panel.Children.Add(_context);
+            panel.Children.Add(Note("실시간 자막이 말 조각을 보낼 때 바로 앞에서 받아쓴 글 몇 개를 함께 보내 서버가 낱말을 이어 맞추게 합니다(최대 " + LiveCaptioner.MaxPromptChars + "자).\n"
+                + "대본처럼 이어지는 말에서는 나아질 수 있지만, 주제가 바뀌거나 앞 글이 틀렸으면 그쪽으로 끌려가 오히려 나빠질 수 있습니다. "
+                + "실시간 자막을 다시 켤 때부터 적용됩니다."));
             return panel;
         }
 
@@ -143,6 +157,7 @@ namespace FolderssVoice
             else if (s.Allowed)
                 throw new InvalidOperationException("녹음기 외부 인식 서버: 전송을 허용하려면 서버 주소를 입력하세요.");
             s.Save(_m);
+            _m.SetSetting(LiveCaptionPanel.KeyContextCaptions, Math.Max(0, _context.SelectedIndex).ToString(CultureInfo.InvariantCulture));
         }
 
         private static TextBox Field(Panel host, string label, string value, string id, string hint)
