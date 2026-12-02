@@ -57,12 +57,15 @@ namespace FolderssVoice.Core
     /// <summary>
     /// 실시간 자막(비동기, 말 단위). 캡처 스레드는 <see cref="Push"/>로 소리를 복사해 넣기만 한다.
     /// 백그라운드 두 단계: ① 말 구간 나누기(<see cref="SpeechChunker"/>) → ② 16 kHz로 바꿔 인식기에 하나씩 보냄.
-    /// ②가 하나씩 차례로 보내므로 글은 말한 순서대로 나온다. 서버가 따라오지 못하면 가장 오래된 대기 조각부터 버린다.
+    /// ②가 하나씩 차례로 보내므로 글은 말한 순서대로 나온다. 보낼 때 지금까지 인식한 글의 끝부분(약 200자)을 문맥(prompt)으로 함께 넘긴다
+    /// — 문장 중간에서 끊긴 조각의 낱말을 앞 글에 맞춰 이어 맞추게(측정: 30.2% → 20.8%, 합치기·쉼 조정과 함께). 서버가 따라오지 못하면 가장 오래된 대기 조각부터 버린다.
     /// 이벤트는 백그라운드 스레드에서 온다(화면은 Dispatcher로 넘길 것). 처리기 예외는 삼킨다 — 호스트(Folderss)를 죽이지 않게.
     /// </summary>
     public sealed class LiveCaptioner : IDisposable
     {
         public const int RecognizerRate = 16000;
+        /// <summary>문맥으로 넘기는 앞 글의 최대 길이(글자). Whisper의 prompt는 짧을수록 덜 끌려간다.</summary>
+        public const int MaxPromptChars = 200;
 
         private sealed class Block
         {
@@ -89,6 +92,7 @@ namespace FolderssVoice.Core
         private readonly List<Mark> _marks = new List<Mark>();
         private readonly int _maxFailures;
         private int _pending, _dropped, _failures;
+        private string _context = "";          // 지금까지 인식한 글(끝부분만 유지) — 인식 단계 전용
         private long _fed;
 
         /// <param name="inputRate">Push로 넣는 소리의 샘플레이트(장치 샘플레이트)</param>
@@ -224,8 +228,11 @@ namespace FolderssVoice.Core
                         try
                         {
                             var samples = _rate == RecognizerRate ? item.Chunk.Samples : WavAudio.Resample(item.Chunk.Samples, _rate, RecognizerRate);
-                            string text = (await _recognizer.RecognizeAsync(samples, RecognizerRate, token).ConfigureAwait(false) ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
+                            string prompt = _context.Length > 0 ? _context : null;
+                            string text = (await _recognizer.RecognizeAsync(samples, RecognizerRate, token, prompt).ConfigureAwait(false) ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
                             _failures = 0;
+                            if (text.Length > 0)
+                                _context = Tail(_context.Length == 0 ? text : _context + " " + text, MaxPromptChars);   // 빈 글·실패한 조각은 문맥에 넣지 않는다
                             if (text.Length > 0)
                                 Raise(new LiveCaption
                                 {
@@ -263,6 +270,16 @@ namespace FolderssVoice.Core
                 Report("실시간 자막 처리 중 오류: " + ex.Message, true);
                 Stop();
             }
+        }
+
+        /// <summary>글의 끝 <paramref name="max"/>자. 낱말 중간에서 잘리면 그 낱말은 뺀다.</summary>
+        internal static string Tail(string text, int max)
+        {
+            if (text.Length <= max)
+                return text;
+            string tail = text.Substring(text.Length - max);
+            int space = tail.IndexOf(' ');
+            return space >= 0 && space < tail.Length - 1 ? tail.Substring(space + 1) : tail;
         }
 
         private void Stop()

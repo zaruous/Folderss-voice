@@ -15,8 +15,11 @@ namespace FolderssVoice.Core
     /// </summary>
     public interface ISpeechRecognizer
     {
-        /// <summary>모노 샘플을 받아쓴다. 실패하면 <see cref="TranscriptionException"/>(취소면 OperationCanceledException).</summary>
-        Task<string> RecognizeAsync(float[] samples, int sampleRate, CancellationToken cancel);
+        /// <summary>
+        /// 모노 샘플을 받아쓴다. 실패하면 <see cref="TranscriptionException"/>(취소면 OperationCanceledException).
+        /// <paramref name="prompt"/>: 바로 앞에서 인식한 글(문맥). 인식기가 낱말·맞춤법을 이어 맞추는 데 쓴다. 없으면 null.
+        /// </summary>
+        Task<string> RecognizeAsync(float[] samples, int sampleRate, CancellationToken cancel, string prompt = null);
         /// <summary>화면에 보일 대상(예: 호스트:포트).</summary>
         string Target { get; }
     }
@@ -30,7 +33,7 @@ namespace FolderssVoice.Core
 
     /// <summary>
     /// OpenAI 호환 음성 인식(POST …/audio/transcriptions, multipart). 보내는 필드: file(16-bit 모노 WAV, 이름 audio.wav),
-    /// model, language, response_format=json, temperature=0. 응답 JSON의 "text"만 쓴다.
+    /// model, language, response_format=json, temperature=0, (문맥이 있으면) prompt. 응답 JSON의 "text"만 쓴다.
     /// 녹음 후 자막(작업 프로세스)과 실시간 자막이 함께 쓴다. HttpClient는 바깥에서 받는다(시험에서 가짜 처리기로 바꿈).
     /// </summary>
     public sealed class OpenAiTranscriber : ISpeechRecognizer
@@ -49,7 +52,7 @@ namespace FolderssVoice.Core
 
         public string Target { get { return ApiEndpoint.HostOf(_url); } }
 
-        public async Task<string> RecognizeAsync(float[] samples, int sampleRate, CancellationToken cancel)
+        public async Task<string> RecognizeAsync(float[] samples, int sampleRate, CancellationToken cancel, string prompt = null)
         {
             using (var form = new MultipartFormDataContent())
             using (var request = new HttpRequestMessage(HttpMethod.Post, _url) { Content = form })
@@ -62,6 +65,9 @@ namespace FolderssVoice.Core
                     form.Add(new StringContent(_language), "language");
                 form.Add(new StringContent("json"), "response_format");
                 form.Add(new StringContent("0"), "temperature");
+                // 앞 문맥(OpenAI·faster-whisper의 prompt = initial_prompt). 비어 있으면 필드를 넣지 않는다
+                if (!string.IsNullOrWhiteSpace(prompt))
+                    form.Add(new StringContent(prompt.Trim()), "prompt");
                 // 키는 요청마다 붙인다(HttpClient를 여러 서버 설정이 함께 써도 섞이지 않게)
                 if (!string.IsNullOrEmpty(_apiKey))
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);

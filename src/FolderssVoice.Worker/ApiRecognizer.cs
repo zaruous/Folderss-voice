@@ -20,7 +20,8 @@ namespace FolderssVoice.Worker
         {
             try
             {
-                return _client.RecognizeAsync(samples, sampleRate, CancellationToken.None).GetAwaiter().GetResult();
+                // 녹음 후 자막은 화자별 줄이라 앞 줄(다른 화자일 수 있음)을 문맥으로 넘기지 않는다
+                return _client.RecognizeAsync(samples, sampleRate, CancellationToken.None, null).GetAwaiter().GetResult();
             }
             catch (TranscriptionException ex)
             {

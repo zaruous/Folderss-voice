@@ -64,6 +64,8 @@ namespace FolderssVoice.Tests
         private const int Rate = 16000;
         private const double Frame = 0.02;
         private static readonly SpeechChunkerOptions D = new SpeechChunkerOptions();
+        /// <summary>말 구간 경계만 보는 시험용: 짧은 조각 합치기를 끈다(합치기는 아래 Merge_ 시험에서 따로).</summary>
+        internal static SpeechChunkerOptions NoMerge() { return new SpeechChunkerOptions { MinChunkMs = 0 }; }
         private static readonly double Pre = D.PreRollMs / 1000.0, Tail = D.TailMs / 1000.0;
 
         private static double Start(SpeechChunk c) { return (double)c.StartSample / Rate; }
@@ -74,7 +76,7 @@ namespace FolderssVoice.Tests
         {
             // 1초 무음 → 1.5초 소리 → 1초 무음 → 2초 소리 → 1초 무음
             var x = Signal.Make(Rate, 6.5, -70, (1.0, 2.5, -20), (3.5, 5.5, -20));
-            var chunks = Signal.Chunk(x, Rate);
+            var chunks = Signal.Chunk(x, Rate, NoMerge());
 
             Assert.Equal(2, chunks.Count);
             // 시작 = 소리 시작 − 앞 여유, 끝 = 소리 끝 + 뒤 여유 (프레임 하나 오차)
@@ -90,14 +92,14 @@ namespace FolderssVoice.Tests
         [Fact]
         public void ShortPause_InsideSpeech_StaysOneChunk()
         {
-            // 0.3초 쉼은 끝 판정(0.5초)보다 짧다 → 한 조각
-            var x = Signal.Make(Rate, 5, -70, (1.0, 2.0, -20), (2.3, 3.5, -20));
-            var chunks = Signal.Chunk(x, Rate);
+            // 0.5초 쉼은 끝 판정(0.8초)보다 짧다 → 한 조각
+            var x = Signal.Make(Rate, 5, -70, (1.0, 2.0, -20), (2.5, 3.5, -20));
+            var chunks = Signal.Chunk(x, Rate, NoMerge());
             Assert.Single(chunks);
             Assert.InRange(End(chunks[0]), 3.5 + Tail - Frame, 3.5 + Tail + Frame);
 
-            // 0.8초 쉼은 끝 판정보다 길다 → 두 조각
-            Assert.Equal(2, Signal.Chunk(Signal.Make(Rate, 5, -70, (1.0, 2.0, -20), (2.8, 3.5, -20)), Rate).Count);
+            // 1.2초 쉼은 끝 판정보다 길다 → 두 조각(합치기를 끄면)
+            Assert.Equal(2, Signal.Chunk(Signal.Make(Rate, 6, -70, (1.0, 2.0, -20), (3.2, 4.0, -20)), Rate, NoMerge()).Count);
         }
 
         [Fact]
@@ -132,14 +134,15 @@ namespace FolderssVoice.Tests
                 Assert.Equal(chunks[i - 1].StartSample + chunks[i - 1].Samples.Length, chunks[i].StartSample);   // 빈틈·겹침 없음
             Assert.All(chunks, c => Assert.True(c.Samples.Length <= 5000 * Rate / 1000 + Frame * Rate));
             Assert.All(chunks.Take(chunks.Count - 1), c => Assert.True(c.Samples.Length >= 3000 * Rate / 1000 - Frame * Rate));   // 찾는 범위 안
-            // 끊은 곳은 음절의 골 근처: 크기 곡선 0.6 + 0.4·cos(2π·4·(t − 1))의 최소(t − 1 = 0.125 + k/4)에서 한 프레임 안
-            foreach (var c in chunks.Take(chunks.Count - 1))
+            // 끊은 곳은 음절의 골 근처: 크기 곡선 0.6 + 0.4·cos(2π·4·(t − 1))의 최소(t − 1 = 0.125 + k/4)에서 한 프레임 안.
+            // 말이 끝난 뒤(13초 뒤 쉼)에서 끊었으면 그곳이 가장 조용한 곳이다
+            foreach (var c in chunks.Take(chunks.Count - 1).Where(c => End(c) < 13.0))
             {
                 double t = End(c) - 1.0;
                 double phase = (t - 0.125) * 4 - Math.Round((t - 0.125) * 4);
                 Assert.True(Math.Abs(phase) / 4 <= Frame + 1e-9, "끊은 곳 " + End(c).ToString("0.000") + "초가 골에서 " + (Math.Abs(phase) / 4).ToString("0.000") + "초");
             }
-            Assert.InRange(End(chunks.Last()), 13.0 + Tail - Frame, 13.0 + Tail + Frame);
+            Assert.InRange(End(chunks.Last()), 13.0, 13.0 + Math.Max(Tail, D.HangoverMs / 1000.0) + Frame);
         }
 
         [Fact]
@@ -205,8 +208,95 @@ namespace FolderssVoice.Tests
         {
             // 첫 프레임부터 소리(바닥이 소리 크기로 시작) → 쉼에서 바닥이 내려가고 다음 말은 잡힌다
             var x = Signal.Make(Rate, 6, -70, (0.0, 1.0, -20), (3.0, 4.0, -20));
-            var chunks = Signal.Chunk(x, Rate);
+            var chunks = Signal.Chunk(x, Rate, NoMerge());
             Assert.Contains(chunks, ch => Math.Abs(Start(ch) - (3.0 - Pre)) <= Frame);
+        }
+
+        // ── 짧은 조각 합치기 ──
+
+        [Fact]
+        public void Merge_ShortUtterancesWithin2_5s_BecomeOneChunk_StartAtFirstSpeech()
+        {
+            // 1초 말 → 1.5초 쉼 → 1초 말: 각각 3초 미만이라 하나로 합친다(사이 쉼 포함)
+            var x = Signal.Make(Rate, 8, -70, (1.0, 2.0, -20), (3.5, 4.5, -20));
+            var chunks = Signal.Chunk(x, Rate);
+            var c = Assert.Single(chunks);
+            Assert.InRange(Start(c), 1.0 - Pre - Frame, 1.0 - Pre + Frame);          // 첫 말 기준
+            Assert.InRange(End(c), 4.5 + Tail - Frame, 4.5 + Tail + Frame);
+            Assert.False(c.Forced);
+            Assert.Equal(x.Skip((int)c.StartSample).Take(c.Samples.Length), c.Samples);   // 원본 그대로 이어짐(빈틈 없음)
+            // 합치기를 끄면 두 조각
+            Assert.Equal(2, Signal.Chunk(x, Rate, NoMerge()).Count);
+        }
+
+        [Fact]
+        public void Merge_ThreeShortUtterances_ChainUntilLongEnough()
+        {
+            // 0.5초 말 세 개(쉼 0.9초 — 끝 판정 0.8초보다 길어 각각 끝난다): 첫 둘을 합쳐도(쉼 포함 2.7초) 3초 미만이라
+            // 계속 들고 있다가 셋째까지 이어 붙인다
+            var x = Signal.Make(Rate, 10, -70, (1.0, 1.5, -20), (2.4, 2.9, -20), (3.8, 4.3, -20));
+            Assert.Equal(3, Signal.Chunk(x, Rate, NoMerge()).Count);
+            var c = Assert.Single(Signal.Chunk(x, Rate));
+            Assert.InRange(Start(c), 1.0 - Pre - Frame, 1.0 - Pre + Frame);
+            Assert.InRange(End(c), 4.3 + Tail - Frame, 4.3 + Tail + Frame);
+        }
+
+        [Fact]
+        public void Merge_SilenceLongerThanWait_EmitsShortChunkAlone_WithoutWaitingForNextSpeech()
+        {
+            // 1초 말 → 4초 조용 → 3.5초 말: 첫 말은 짧아도 2.5초 기다린 뒤 혼자 나온다(다음 말이 오기 전에)
+            var x = Signal.Make(Rate, 12, -70, (1.0, 2.0, -20), (6.0, 9.5, -20));
+            var c = new SpeechChunker(Rate);
+            var chunks = new List<(SpeechChunk Chunk, long At)>();
+            c.Add(x, x.Length, ch => chunks.Add((ch, c.SamplesIn)));
+            c.Flush(ch => chunks.Add((ch, c.SamplesIn)));
+
+            Assert.Equal(2, chunks.Count);
+            var first = chunks[0];
+            Assert.InRange(Start(first.Chunk), 1.0 - Pre - Frame, 1.0 - Pre + Frame);
+            Assert.InRange(End(first.Chunk), 2.0 + Tail - Frame, 2.0 + Tail + Frame);    // 뒤 쉼은 넣지 않는다
+            // 나온 때: 말 끝(+뒤 여유) + 기다림 2.5초 무렵 — 다음 말(6초)보다 먼저
+            double emittedAt = (double)first.At / Rate;
+            Assert.InRange(emittedAt, 2.0 + Tail + D.MaxMergeWaitMs / 1000.0 - Frame, 2.0 + Tail + D.MaxMergeWaitMs / 1000.0 + 2 * Frame);
+            Assert.True(emittedAt < 6.0);
+            Assert.InRange(Start(chunks[1].Chunk), 6.0 - Pre - Frame, 6.0 - Pre + Frame);
+        }
+
+        [Fact]
+        public void Merge_NeverExceedsMaxChunk()
+        {
+            // 1초 말과 1초 쉼이 30초 동안 반복: 합치되 12초를 넘지 않는다
+            var bursts = Enumerable.Range(0, 15).Select(i => (1.0 + 2 * i, 2.0 + 2 * i, -20.0)).ToArray();
+            var x = Signal.Make(Rate, 33, -70, bursts);
+            var chunks = Signal.Chunk(x, Rate);
+            int max = D.MaxChunkMs * Rate / 1000;
+            Assert.True(chunks.Count >= 3 && chunks.Count < 15, "조각 수 " + chunks.Count);
+            Assert.All(chunks, ch => Assert.True(ch.Samples.Length <= max + Frame * Rate, "조각 " + ch.Samples.Length / (double)Rate + "초"));
+            // 모든 말이 어느 조각 안에 들어 있다
+            foreach (var b in bursts)
+                Assert.Contains(chunks, ch => Start(ch) <= b.Item1 + Frame && End(ch) >= b.Item2 - Frame);
+        }
+
+        [Fact]
+        public void Merge_FlushEmitsHeldChunk()
+        {
+            // 짧은 말 뒤 1초 만에 입력이 끝남(기다림 2.5초 전) → Flush가 들고 있던 조각을 내보낸다
+            var x = Signal.Make(Rate, 3.0, -70, (1.0, 1.8, -20));
+            var c = new SpeechChunker(Rate);
+            var chunks = new List<SpeechChunk>();
+            c.Add(x, x.Length, chunks.Add);
+            Assert.Empty(chunks);                       // 아직 들고 있다
+            c.Flush(chunks.Add);
+            var ch = Assert.Single(chunks);
+            Assert.InRange(Start(ch), 1.0 - Pre - Frame, 1.0 - Pre + Frame);
+            Assert.InRange(End(ch), 1.8 + Tail - Frame, 1.8 + Tail + Frame);
+        }
+
+        [Fact]
+        public void Merge_StillDropsTooShortBlip()
+        {
+            // 0.2초 소리 하나만 있으면 합치기를 기다리지 않고 버린다(최소 말 0.4초)
+            Assert.Empty(Signal.Chunk(Signal.Make(Rate, 6, -70, (1.0, 1.2, -15)), Rate));
         }
 
         [Theory]
@@ -323,6 +413,30 @@ namespace FolderssVoice.Tests
             Assert.Contains(expect2, ex.Message);
         }
 
+        [Theory]
+        [InlineData("오늘 회의에서는 배포 일정을", "오늘 회의에서는 배포 일정을")]
+        [InlineData("  앞 글  ", "앞 글")]
+        public async Task Prompt_SentWhenGiven(string prompt, string expected)
+        {
+            var handler = new FakeHandler((r, n) => Task.FromResult(FakeHandler.Json("{\"text\":\"x\"}")));
+            await new OpenAiTranscriber(new HttpClient(handler), Url, null, "ko", null).RecognizeAsync(new float[1600], 16000, CancellationToken.None, prompt);
+            handler.Requests.TryPeek(out var sent);
+            Assert.Equal(new[] { "file", "model", "language", "response_format", "temperature", "prompt" }, sent.Parts.Select(p => p.Name));
+            Assert.Equal(expected, sent.Parts.Last().Text);
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        public async Task Prompt_NotSentWhenEmpty(string prompt)
+        {
+            var handler = new FakeHandler((r, n) => Task.FromResult(FakeHandler.Json("{\"text\":\"x\"}")));
+            await new OpenAiTranscriber(new HttpClient(handler), Url, null, "ko", null).RecognizeAsync(new float[1600], 16000, CancellationToken.None, prompt);
+            handler.Requests.TryPeek(out var sent);
+            Assert.DoesNotContain(sent.Parts, p => p.Name == "prompt");
+        }
+
         [Fact]
         public async Task MissingText_IsEmpty()
         {
@@ -413,7 +527,7 @@ namespace FolderssVoice.Tests
             const int rate = 48000;
             var handler = NumberedServer(n => n == 0 ? 600 : 20);
             var captions = new ConcurrentQueue<LiveCaption>();
-            using (var live = new LiveCaptioner(rate, new OpenAiTranscriber(new HttpClient(handler), "http://s/v1/audio/transcriptions", null, "ko", null)))
+            using (var live = new LiveCaptioner(rate, new OpenAiTranscriber(new HttpClient(handler), "http://s/v1/audio/transcriptions", null, "ko", null), SpeechChunkerTests.NoMerge()))
             {
                 live.Caption += captions.Enqueue;
                 PushInBlocks(live, ThreeUtterances(rate), rate);
@@ -427,7 +541,7 @@ namespace FolderssVoice.Tests
             handler.Requests.TryPeek(out var first);
             var file = first.Parts[0].Data;
             var o = new SpeechChunkerOptions();
-            double expected = 1.0 + (o.PreRollMs + o.TailMs) / 1000.0;
+            double expected = 1.0 + Math.Min(o.PreRollMs, 1000) / 1000.0 + o.TailMs / 1000.0;    // 앞 여유는 입력 시작(0초)에서 멈춘다
             Assert.Equal(16000, BitConverter.ToInt32(file, 24));
             Assert.InRange((file.Length - 44) / 2 / 16000.0, expected - 0.03, expected + 0.03);
             Assert.Null(captions.First().RecordingSeconds);
@@ -439,7 +553,7 @@ namespace FolderssVoice.Tests
             const int rate = 16000;
             var handler = NumberedServer(n => 5);
             var captions = new ConcurrentQueue<LiveCaption>();
-            using (var live = new LiveCaptioner(rate, new OpenAiTranscriber(new HttpClient(handler), "http://s/v1/audio/transcriptions", null, "ko", null)))
+            using (var live = new LiveCaptioner(rate, new OpenAiTranscriber(new HttpClient(handler), "http://s/v1/audio/transcriptions", null, "ko", null), SpeechChunkerTests.NoMerge()))
             {
                 live.Caption += captions.Enqueue;
                 // 녹음은 입력 2초부터 시작(녹음 기준 0초), 그 앞은 모니터링만
@@ -463,7 +577,7 @@ namespace FolderssVoice.Tests
             var handler = NumberedServer(n => 5, n => n == 1 ? HttpStatusCode.InternalServerError : HttpStatusCode.OK);
             var captions = new ConcurrentQueue<LiveCaption>();
             var problems = new ConcurrentQueue<(string, bool)>();
-            using (var live = new LiveCaptioner(16000, new OpenAiTranscriber(new HttpClient(handler), "http://s/v1/audio/transcriptions", null, "ko", null)))
+            using (var live = new LiveCaptioner(16000, new OpenAiTranscriber(new HttpClient(handler), "http://s/v1/audio/transcriptions", null, "ko", null), SpeechChunkerTests.NoMerge()))
             {
                 live.Caption += captions.Enqueue;
                 live.Problem += (m, f) => problems.Enqueue((m, f));
@@ -483,7 +597,7 @@ namespace FolderssVoice.Tests
         {
             var handler = NumberedServer(n => 5, n => HttpStatusCode.BadGateway);
             var problems = new ConcurrentQueue<(string Message, bool Fatal)>();
-            using (var live = new LiveCaptioner(16000, new OpenAiTranscriber(new HttpClient(handler), "http://s/v1/audio/transcriptions", null, "ko", null), maxConsecutiveFailures: 2))
+            using (var live = new LiveCaptioner(16000, new OpenAiTranscriber(new HttpClient(handler), "http://s/v1/audio/transcriptions", null, "ko", null), SpeechChunkerTests.NoMerge(), maxConsecutiveFailures: 2))
             {
                 live.Problem += (m, f) => problems.Enqueue((m, f));
                 PushInBlocks(live, ThreeUtterances(16000), 16000);
@@ -503,12 +617,18 @@ namespace FolderssVoice.Tests
             var gate = new SemaphoreSlim(0);
             var handler = new FakeHandler(async (r, n) => { await gate.WaitAsync(); return FakeHandler.Json("{\"text\":\"말" + n + "\"}"); });
             var captions = new ConcurrentQueue<LiveCaption>();
-            using (var live = new LiveCaptioner(16000, new OpenAiTranscriber(new HttpClient(handler), "http://s/v1/audio/transcriptions", null, "ko", null), maxPendingChunks: 1))
+            using (var live = new LiveCaptioner(16000, new OpenAiTranscriber(new HttpClient(handler), "http://s/v1/audio/transcriptions", null, "ko", null), SpeechChunkerTests.NoMerge(), maxPendingChunks: 1))
             {
                 live.Caption += captions.Enqueue;
-                // 말 5개: 첫째가 서버에서 멈춰 있는 동안 나머지가 쌓인다 → 대기 1개만 남고 나머지는 버림
+                // 말 5개: 첫째가 서버에서 멈춰 있는 동안 나머지가 쌓인다 → 대기 1개만 남고 나머지는 버림.
+                // 첫째가 서버에 닿은 뒤에 나머지를 넣는다(코어가 하나뿐이면 첫째가 나가기 전에 둘째가 와서 첫째까지 버려질 수 있다)
                 var x = Signal.Make(16000, 16, -70, (1, 2, -20), (4, 5, -20), (7, 8, -20), (10, 11, -20), (13, 14, -20));
-                PushInBlocks(live, x, 16000);
+                int split = 16000 * 3;
+                PushInBlocks(live, x.Take(split).ToArray(), 16000);
+                for (int i = 0; i < 500 && handler.Requests.Count == 0; i++)
+                    await Task.Delay(10);
+                Assert.Single(handler.Requests);
+                PushInBlocks(live, x.Skip(split).ToArray(), 16000);
                 live.Complete();
                 for (int i = 0; i < 200 && live.Dropped < 3; i++)
                     await Task.Delay(20);
@@ -525,7 +645,7 @@ namespace FolderssVoice.Tests
             var started = new ManualResetEventSlim();
             // 실제 HttpClientHandler처럼 취소 토큰을 따르는 느린 서버
             var handler = new FakeHandler(async (r, n, cancel) => { started.Set(); await Task.Delay(TimeSpan.FromSeconds(30), cancel); return FakeHandler.Json("{}"); });
-            var live = new LiveCaptioner(16000, new OpenAiTranscriber(new HttpClient(handler), "http://s/v1/audio/transcriptions", null, "ko", null));
+            var live = new LiveCaptioner(16000, new OpenAiTranscriber(new HttpClient(handler), "http://s/v1/audio/transcriptions", null, "ko", null), SpeechChunkerTests.NoMerge());
             var problems = new ConcurrentQueue<string>();
             live.Problem += (m, f) => problems.Enqueue(m);
             PushInBlocks(live, ThreeUtterances(16000), 16000);
@@ -536,12 +656,76 @@ namespace FolderssVoice.Tests
             Assert.Empty(problems);              // 사용자가 끈 것은 오류가 아니다
         }
 
+        /// <summary>받은 prompt를 기록하고 정해진 답을 돌려주는 가짜 인식기.</summary>
+        private sealed class RecordingRecognizer : ISpeechRecognizer
+        {
+            private readonly Func<int, string> _answer;
+            private int _n;
+            public readonly List<string> Prompts = new List<string>();
+            public RecordingRecognizer(Func<int, string> answer) { _answer = answer; }
+            public string Target { get { return "fake"; } }
+
+            public Task<string> RecognizeAsync(float[] samples, int sampleRate, CancellationToken cancel, string prompt = null)
+            {
+                int n = _n++;
+                lock (Prompts) Prompts.Add(prompt);
+                string a = _answer(n);
+                if (a == "!")
+                    throw new TranscriptionException("실패 " + n);
+                return Task.FromResult(a);
+            }
+        }
+
+        private static List<string> RunPrompts(Func<int, string> answer, int utterances)
+        {
+            var bursts = Enumerable.Range(0, utterances).Select(i => (1.0 + 3 * i, 2.0 + 3 * i, -20.0)).ToArray();
+            var x = Signal.Make(16000, 3 * utterances + 2, -70, bursts);
+            var recognizer = new RecordingRecognizer(answer);
+            using (var live = new LiveCaptioner(16000, recognizer, SpeechChunkerTests.NoMerge()))
+            {
+                PushInBlocks(live, x, 16000);
+                live.Complete();
+                Assert.True(live.Completion.Wait(Wait));
+            }
+            Assert.Equal(utterances, recognizer.Prompts.Count);
+            return recognizer.Prompts;
+        }
+
+        [Fact]
+        public void Prompt_PreviousTextIsPassedToNextRequest()
+        {
+            var prompts = RunPrompts(n => "말" + n, 3);
+            Assert.Equal(new[] { null, "말0", "말0 말1" }, prompts);
+        }
+
+        [Fact]
+        public void Prompt_SkipsFailedAndEmptyResults()
+        {
+            // 0: 글, 1: 실패, 2: 빈 글, 3: 글 → 문맥에는 0번 글만 이어진다
+            var prompts = RunPrompts(n => n == 1 ? "!" : n == 2 ? "  " : "말" + n, 5);
+            Assert.Equal(new[] { null, "말0", "말0", "말0", "말0 말3" }, prompts);
+        }
+
+        [Fact]
+        public void Prompt_KeepsOnlyRecentTail()
+        {
+            // 한 번에 90자씩: 문맥은 200자를 넘지 않고, 가장 최근 글로 끝나며, 낱말 중간에서 시작하지 않는다
+            string Word(int n) => string.Join(" ", Enumerable.Repeat("문장" + n + "번", 15));      // 89자
+            var prompts = RunPrompts(Word, 5);
+            Assert.All(prompts.Skip(1), p => Assert.True(p.Length <= LiveCaptioner.MaxPromptChars, "길이 " + p.Length));
+            Assert.EndsWith(Word(3), prompts[4]);
+            Assert.StartsWith("문장", prompts[4]);
+            Assert.DoesNotContain("문장0번", prompts[4]);
+            Assert.Equal("다 라", LiveCaptioner.Tail("가나 다 라", 4));
+            Assert.Equal("abc", LiveCaptioner.Tail("abc", 4));
+        }
+
         [Fact]
         public void SubscriberException_DoesNotStopCaptioner()
         {
             var handler = NumberedServer(n => 5);
             int seen = 0;
-            using (var live = new LiveCaptioner(16000, new OpenAiTranscriber(new HttpClient(handler), "http://s/v1/audio/transcriptions", null, "ko", null)))
+            using (var live = new LiveCaptioner(16000, new OpenAiTranscriber(new HttpClient(handler), "http://s/v1/audio/transcriptions", null, "ko", null), SpeechChunkerTests.NoMerge()))
             {
                 live.Caption += c => { Interlocked.Increment(ref seen); throw new InvalidOperationException("화면 오류"); };
                 PushInBlocks(live, ThreeUtterances(16000), 16000);
