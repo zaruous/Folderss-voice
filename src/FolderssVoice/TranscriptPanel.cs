@@ -38,6 +38,7 @@ namespace FolderssVoice
         private CancellationTokenSource _cancel;
         private readonly List<Border> _rows = new List<Border>();
         private int _currentRow = -1;
+        private bool _refreshingAsr;
 
         private TextBlock _fileText, _hint, _busyText;
         private ComboBox _asrCombo, _countCombo;
@@ -82,9 +83,15 @@ namespace FolderssVoice
             head.Children.Add(title);
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
             DockPanel.SetDock(buttons, Dock.Right);
-            _asrCombo = Id(new ComboBox { ItemsSource = ModelCatalog.AsrModels, SelectedItem = ModelCatalog.FindAsr(Setting(KeyAsr)), Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = "인식 모델. 이 PC에서만 돌고 음성을 밖으로 보내지 않습니다." }, "AsrCombo");
-            _asrCombo.SelectionChanged += (s, e) => Save(KeyAsr, ((AsrModel)_asrCombo.SelectedItem).Key);
+            _asrCombo = Id(new ComboBox { Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, MaxWidth = 230,
+                ToolTip = "받아쓰기 방식. 모델 항목은 이 PC에서만 돌고, '서버' 항목은 설정에서 허용한 서버로 잘라낸 소리를 보냅니다." }, "AsrCombo");
+            RefreshAsrChoices();
+            _asrCombo.DropDownOpened += (s, e) => RefreshAsrChoices();     // 설정 창에서 서버를 바꿨을 수 있다
+            _asrCombo.SelectionChanged += (s, e) =>
+            {
+                if (!_refreshingAsr && _asrCombo.SelectedItem is AsrModel chosen)
+                    Save(KeyAsr, chosen.Key);
+            };
             _countCombo = Id(new ComboBox { Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = "말한 사람 수. 알면 정해 주는 쪽이 정확합니다." }, "SpeakerCountCombo");
             _countCombo.Items.Add("화자 수 자동");
@@ -146,6 +153,29 @@ namespace FolderssVoice
             _hint.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryText");
             SetRow(_hint, 4);
             Children.Add(_hint);
+        }
+
+        /// <summary>
+        /// 받아쓰기 선택 항목: 이 PC 모델들 + (설정에서 허용한 경우에만) 외부 서버. 저장된 선택이 더는 없으면 기본 모델로 돌아간다
+        /// — 허용을 끈 서버로는 보내지 않는다.
+        /// </summary>
+        private void RefreshAsrChoices()
+        {
+            var choices = ModelCatalog.AsrModels.ToList();
+            var api = ApiSettings.Load(_m);
+            if (api.Usable)
+                choices.Add(ModelCatalog.Api(api.DisplayName, api.Endpoint, api.Model, api.ApiKey));
+            string wanted = (_asrCombo.SelectedItem as AsrModel)?.Key ?? Setting(KeyAsr);
+            _refreshingAsr = true;
+            try
+            {
+                _asrCombo.ItemsSource = choices;
+                _asrCombo.SelectedItem = choices.FirstOrDefault(c => c.Key == wanted) ?? choices[0];
+            }
+            finally
+            {
+                _refreshingAsr = false;
+            }
         }
 
         private static T Id<T>(T element, string automationId) where T : DependencyObject
@@ -421,6 +451,7 @@ namespace FolderssVoice
             if (_file == null || Busy)
                 return;
             var file = _file;
+            RefreshAsrChoices();        // 설정이 바뀌었으면(허용 해제·주소 변경) 지금 값으로
             var asr = (AsrModel)_asrCombo.SelectedItem;
             Action start = () =>
             {
@@ -431,7 +462,7 @@ namespace FolderssVoice
                     return;
                 }
                 // 내려받기는 사용자가 여기서 [받기]를 누를 때만 한다
-                long mb = missing.Sum(f => f.Size) / 1048576;
+                long mb = Math.Max(1, missing.Sum(f => f.Size) / 1048576);
                 ShowPrompt("모델 파일 " + missing.Count + "개(" + mb + "MB)가 필요합니다. " + ModelCatalog.Host + "에서 받아 이 PC에 저장합니다. 녹음은 전송하지 않습니다.\n"
                     + "인터넷을 쓸 수 없으면 [모델 폴더 열기]에 직접 넣으세요: " + string.Join(", ", missing.Select(f => f.Name)),
                     ("받기", "ModelDownloadButton", () => Run(file, asr, missing)),
@@ -466,9 +497,10 @@ namespace FolderssVoice
                         ShowProgress("모델 받는 중 " + done / 1048576 + " / " + total / 1048576 + "MB", (double)done / total);
                     }, token);
                 }
+                string sending = asr.IsApi ? " → " + ApiEndpoint.HostOf(asr.ApiUrl) : "";
                 ShowProgress("준비 중", 0);
                 await TranscribeJob.RunAsync(TranscribeJob.WorkerPath(_m.PluginDirectory), file.Path, temp, ModelFolder, asr, _countCombo.SelectedIndex,
-                    (stage, v) => ShowProgress(stage == "diarize" ? "화자 나누는 중" : stage == "recognize" ? "받아쓰는 중" : "녹음 읽는 중",
+                    (stage, v) => ShowProgress(stage == "diarize" ? "화자 나누는 중" : stage == "recognize" ? "받아쓰는 중" + sending : "녹음 읽는 중",
                         stage == "diarize" ? 0.05 + v * 0.35 : stage == "recognize" ? 0.4 + v * 0.6 : v * 0.05), token);
                 var result = Transcript.Load(temp);
                 string sidecar = Transcript.SidecarPath(file.Path);

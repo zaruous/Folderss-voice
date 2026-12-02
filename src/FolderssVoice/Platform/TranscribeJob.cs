@@ -40,16 +40,28 @@ namespace FolderssVoice.Platform
                 StandardOutputEncoding = Encoding.UTF8,
                 StandardErrorEncoding = Encoding.UTF8
             };
-            foreach (var a in new[]
+            var args = new System.Collections.Generic.List<string>
             {
                 "transcribe", "--wav", wavPath, "--out", outputPath,
                 "--seg", Path.Combine(modelFolder, ModelCatalog.Segmentation.Name),
                 "--emb", Path.Combine(modelFolder, ModelCatalog.Embedding.Name),
                 "--asr", asr.Kind,
-                "--asr-model", string.Join(";", asr.Models.Select(m => Path.Combine(modelFolder, m.Name))),
-                "--tokens", Path.Combine(modelFolder, asr.Tokens.Name),
                 "--speakers", speakers.ToString(CultureInfo.InvariantCulture)
-            })
+            };
+            if (asr.IsApi)
+            {
+                args.AddRange(new[] { "--api-url", asr.ApiUrl, "--api-model", asr.ApiModel });
+                // 키는 명령줄(작업 관리자에 보임)이 아니라 환경 변수로 넘긴다
+                if (!string.IsNullOrEmpty(asr.ApiKey))
+                    info.Environment["FOLDERSS_VOICE_API_KEY"] = asr.ApiKey;
+            }
+            else
+                args.AddRange(new[]
+                {
+                    "--asr-model", string.Join(";", asr.Models.Select(m => Path.Combine(modelFolder, m.Name))),
+                    "--tokens", Path.Combine(modelFolder, asr.Tokens.Name)
+                });
+            foreach (var a in args)
                 info.ArgumentList.Add(a);
 
             using (var process = new Process { StartInfo = info })

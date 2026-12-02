@@ -12,6 +12,8 @@ namespace FolderssVoice.Worker
     /// <summary>
     /// 사용법: FolderssVoice.Worker transcribe --wav 녹음.wav --out 결과.json --seg 분할.onnx --emb 임베딩.onnx
     ///           --asr whisper|sensevoice --asr-model a.onnx[;b.onnx] --tokens tokens.txt [--lang ko] [--speakers N] [--threads N]
+    ///         또는 --asr api --api-url http://서버/v1/audio/transcriptions [--api-model 이름]  (API 키는 환경 변수 FOLDERSS_VOICE_API_KEY)
+    ///         api: 화자 분리는 이 PC에서 하고, 줄마다 잘라낸 소리(16 kHz WAV)만 OpenAI 호환 서버로 보내 글을 받는다.
     /// 표준 출력: 한 줄에 하나씩 "progress 단계 0~1" (단계: load, diarize, recognize). 끝나면 "done".
     /// 오류: 표준 오류에 한 줄, 종료 코드 1. 결과는 <see cref="Transcript"/> JSON.
     /// </summary>
@@ -86,33 +88,31 @@ namespace FolderssVoice.Worker
             var lines = BuildLines(turns);
 
             // 3. 줄마다 인식
-            bool whisper = Need(o, "asr") == "whisper";
-            if (Need(o, "asr") == "none")       // 화자 분리만(시험·문턱값 조정용)
+            string kind = Need(o, "asr");
+            if (kind == "none")       // 화자 분리만(시험·문턱값 조정용)
                 foreach (var line in lines) line.Text = "-";
-            else using (var recognizer = CreateRecognizer(Need(o, "asr"), Need(o, "asr-model"), Need(o, "tokens"), lang, threads))
+            else
             {
-                for (int i = 0; i < lines.Count; i++)
+                using (var recognizer = kind == "api"
+                    ? (IRecognizer)new ApiRecognizer(Need(o, "api-url"), o.TryGetValue("api-model", out var am) ? am : "whisper-1", lang, Environment.GetEnvironmentVariable("FOLDERSS_VOICE_API_KEY"))
+                    : new LocalRecognizer(CreateRecognizer(kind, Need(o, "asr-model"), Need(o, "tokens"), lang, threads), kind == "whisper"))
                 {
-                    Progress("recognize", (double)i / lines.Count);
-                    var line = lines[i];
-                    int from = Math.Max(0, (int)((line.Start - 0.1) * Rate)), to = Math.Min(audio.Length, (int)((line.End + 0.1) * Rate));
-                    if (to - from < Rate * 0.25)
-                        continue;       // 너무 짧은 소리는 인식기가 없는 말을 지어내기 쉽다
-                    var piece = new float[to - from];
-                    Array.Copy(audio, from, piece, 0, piece.Length);
-                    using (var stream = recognizer.CreateStream())
+                    for (int i = 0; i < lines.Count; i++)
                     {
-                        if (whisper)   // 기본 한도(초당 6토큰)는 한국어에서 문장 끝이 잘린다
-                            stream.SetOption("max_tokens_per_second", "20");
-                        stream.AcceptWaveform(Rate, piece);
-                        recognizer.Decode(stream);
-                        line.Text = CleanText(stream.Result.Text);
+                        Progress("recognize", (double)i / lines.Count);
+                        var line = lines[i];
+                        int from = Math.Max(0, (int)((line.Start - 0.1) * Rate)), to = Math.Min(audio.Length, (int)((line.End + 0.1) * Rate));
+                        if (to - from < Rate * 0.25)
+                            continue;       // 너무 짧은 소리는 인식기가 없는 말을 지어내기 쉽다
+                        var piece = new float[to - from];
+                        Array.Copy(audio, from, piece, 0, piece.Length);
+                        line.Text = CleanText(recognizer.Recognize(piece, Rate));
                     }
                 }
             }
             Progress("recognize", 1);
 
-            var transcript = new Transcript { Engine = o["asr"] + " + pyannote-segmentation-3.0" };
+            var transcript = new Transcript { Engine = (kind == "api" ? "api:" + new Uri(o["api-url"]).Host : kind) + " + pyannote-segmentation-3.0" };
             foreach (int id in lines.Select(l => int.Parse(l.Speaker, CultureInfo.InvariantCulture)).Distinct().OrderBy(x => x))
                 transcript.Speakers.Add(new TranscriptSpeaker { Id = "S" + (id + 1), Name = "화자 " + (id + 1) });
             foreach (var line in lines.Where(l => !string.IsNullOrWhiteSpace(l.Text)))
@@ -195,6 +195,32 @@ namespace FolderssVoice.Worker
             else
                 throw new ArgumentException("알 수 없는 인식 엔진: " + kind);
             return new OfflineRecognizer(config);
+        }
+
+        internal interface IRecognizer : IDisposable
+        {
+            string Recognize(float[] samples, int sampleRate);
+        }
+
+        private sealed class LocalRecognizer : IRecognizer
+        {
+            private readonly OfflineRecognizer _recognizer;
+            private readonly bool _whisper;
+            public LocalRecognizer(OfflineRecognizer recognizer, bool whisper) { _recognizer = recognizer; _whisper = whisper; }
+
+            public string Recognize(float[] samples, int sampleRate)
+            {
+                using (var stream = _recognizer.CreateStream())
+                {
+                    if (_whisper)   // 기본 한도(초당 6토큰)는 한국어에서 문장 끝이 잘린다
+                        stream.SetOption("max_tokens_per_second", "20");
+                    stream.AcceptWaveform(sampleRate, samples);
+                    _recognizer.Decode(stream);
+                    return stream.Result.Text;
+                }
+            }
+
+            public void Dispose() { _recognizer.Dispose(); }
         }
 
         private static string CleanText(string text)

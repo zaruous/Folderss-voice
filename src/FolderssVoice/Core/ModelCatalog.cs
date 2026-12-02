@@ -37,7 +37,13 @@ namespace FolderssVoice.Core
         /// <summary>--asr-model 에 넘길 파일(순서대로 ; 로 잇는다).</summary>
         public ModelFile[] Models { get; set; }
         public ModelFile Tokens { get; set; }
-        public IEnumerable<ModelFile> Files { get { return Models.Concat(new[] { Tokens }); } }
+        /// <summary>이 PC에 있어야 하는 파일. 외부 서버(Kind "api")는 없다.</summary>
+        public IEnumerable<ModelFile> Files { get { return Tokens == null ? Models : Models.Concat(new[] { Tokens }); } }
+        /// <summary>외부 서버일 때: 요청 주소, 보낼 모델 이름, API 키.</summary>
+        public string ApiUrl { get; set; }
+        public string ApiModel { get; set; }
+        public string ApiKey { get; set; }
+        public bool IsApi { get { return Kind == "api"; } }
         public override string ToString() { return DisplayName; }
     }
 
@@ -94,6 +100,23 @@ namespace FolderssVoice.Core
         /// FunASR 자체 약관(MODEL_LICENSE)이라 쓰기 전에 사용 조건을 확인해야 한다(docs/design.md).
         /// </summary>
         public static readonly AsrModel[] AsrModels = { WhisperSmall, SenseVoice };
+
+        public const string ApiKeyName = "api";
+
+        /// <summary>외부 인식 서버 선택 항목. 화자 분리 모델만 이 PC에 필요하다.</summary>
+        public static AsrModel Api(string displayName, string url, string model, string apiKey)
+        {
+            return new AsrModel
+            {
+                Key = ApiKeyName,
+                DisplayName = "서버: " + displayName + " (녹음 전송)",
+                Kind = "api",
+                Models = new ModelFile[0],
+                ApiUrl = url,
+                ApiModel = string.IsNullOrWhiteSpace(model) ? "whisper-1" : model.Trim(),
+                ApiKey = apiKey
+            };
+        }
 
         public static AsrModel FindAsr(string key)
         {

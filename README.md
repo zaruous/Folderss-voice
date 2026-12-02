@@ -31,6 +31,7 @@
 | 줄 고치기 | 줄마다 화자·글 수정, 시각을 누르면 그 위치부터 재생, 재생 중인 줄 강조 |
 | 화자 잘라내기 | 그 화자가 말한 구간만 이어 붙인 WAV(`원본_이름.wav`). 겹쳐 말한 구간은 기본 제외 |
 | SRT 내보내기 | 녹음 옆 `.srt` |
+| 외부 인식 서버 | (선택) OpenAI 호환 서버(`/v1/audio/transcriptions`)에 받아쓰기를 맡긴다. Folderss 설정 > 녹음기에서 주소를 넣고 **전송을 허용**해야 선택 항목에 나타나고, 그 항목을 골라 실행할 때만 보낸다. 화자 나누기는 이 PC에서 하고 줄마다 잘라낸 소리만 보낸다 |
 
 자막 원본은 녹음 옆 `녹음.wav.voice.json`이고 고칠 때마다 저장됩니다. 인식·화자 분리는 별도 작업 프로세스(`worker\FolderssVoice.Worker.exe`, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx))에서 돕니다.
 
