@@ -71,6 +71,20 @@ namespace FolderssVoice.Core
             return mono;
         }
 
+        /// <summary>16-bit PCM 모노 WAV 바이트(서버로 보낼 때).</summary>
+        public static byte[] ToWav16(float[] samples, int sampleRate)
+        {
+            using (var s = new MemoryStream(44 + samples.Length * 2))
+            {
+                WavRecorder.WriteHeader(s, sampleRate, (long)samples.Length * 2);
+                var w = new BinaryWriter(s);
+                foreach (float v in samples)
+                    w.Write((short)Math.Round(Math.Max(-1f, Math.Min(1f, v)) * 32767f));
+                w.Flush();
+                return s.ToArray();
+            }
+        }
+
         /// <summary>16-bit PCM 모노 WAV로 쓴다(임시 파일에 쓴 뒤 교체).</summary>
         public static void WriteMono16(string path, float[] samples, int sampleRate)
         {

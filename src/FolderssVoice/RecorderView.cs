@@ -99,6 +99,8 @@ namespace FolderssVoice
         private TextBlock _playTime;
         private StackPanel _inlinePanel;
         private TranscriptPanel _transcriptPanel;
+        private LiveCaptionPanel _livePanel;
+        private int _liveTicks;
 
         public RecorderView(IPluginManager manager)
         {
@@ -143,9 +145,9 @@ namespace FolderssVoice
             ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) });
 
             var left = new Grid { Margin = new Thickness(12, 10, 12, 10) };
-            // 0 장치 / 1 게인 / 2 시각화 / 3 녹음 제어 / 4 단축키 안내 / 5 상태 / 6 자막
-            for (int i = 0; i < 7; i++)
-                left.RowDefinitions.Add(new RowDefinition { Height = i == 2 ? new GridLength(1, GridUnitType.Star) : i == 6 ? new GridLength(1.5, GridUnitType.Star) : GridLength.Auto });
+            // 0 장치 / 1 게인 / 2 시각화 / 3 녹음 제어 / 4 단축키 안내 / 5 상태 / 6 실시간 자막 / 7 자막
+            for (int i = 0; i < 8; i++)
+                left.RowDefinitions.Add(new RowDefinition { Height = i == 2 ? new GridLength(1, GridUnitType.Star) : i == 7 ? new GridLength(1.5, GridUnitType.Star) : GridLength.Auto });
             Children.Add(left);
 
             // 1. 장치·모니터링·레벨
@@ -269,8 +271,13 @@ namespace FolderssVoice
             Grid.SetRow(_statusText, 5);
             left.Children.Add(_statusText);
 
+            _livePanel = new LiveCaptionPanel(_m, SetStatus);
+            _livePanel.Changed += UpdateLiveCaption;
+            Grid.SetRow(_livePanel, 6);
+            left.Children.Add(_livePanel);
+
             _transcriptPanel = new TranscriptPanel(_m, PlayAt, SetStatus, path => RefreshFiles(path)) { Margin = new Thickness(0, 8, 0, 0), MinHeight = 120 };
-            Grid.SetRow(_transcriptPanel, 6);
+            Grid.SetRow(_transcriptPanel, 7);
             left.Children.Add(_transcriptPanel);
 
             // 오른쪽: 녹음 파일
@@ -460,8 +467,20 @@ namespace FolderssVoice
                 _tick.Start();
             else
                 _tick.Stop();
+            if (visible)
+                _livePanel.RefreshAvailability();     // 설정 창에서 서버를 바꿨을 수 있다
+            UpdateLiveCaption();
             UpdateVizMessage();
             UpdateControls();
+        }
+
+        /// <summary>
+        /// 실시간 자막은 모니터링이 실제로 마이크를 듣는 동안(화면이 보이고 모니터링 체크)만 돈다 — 녹음만 하는 중이거나
+        /// 화면이 가려지면 멈추고 대기 중인 요청을 취소한다. 녹음 중이면 줄 시각이 녹음 기준이 된다.
+        /// </summary>
+        private void UpdateLiveCaption()
+        {
+            _livePanel.Update(_vizActive && _capture != null ? _capture.SampleRate : 0);
         }
 
         private bool OpenCapture()
@@ -501,6 +520,7 @@ namespace FolderssVoice
                 return;
             _capture = null;
             _vizActive = false;
+            _livePanel.Stop();
             capture.Samples -= OnSamples;
             capture.Faulted -= OnCaptureFaulted;
             capture.Dispose();
@@ -536,7 +556,15 @@ namespace FolderssVoice
                 _clipAcc |= clipped;
                 _levelFresh = true;
             }
-            _recorder?.Write(samples, count);
+            // 실시간 자막: 녹음 파일과 같은 소리(게인 적용 후). 녹음 중이면 이 블록이 파일의 몇 초에 들어가는지 함께 넘긴다
+            var rec = _recorder;
+            var live = _livePanel.Current;
+            if (live != null)
+            {
+                bool recording = rec != null && !rec.Paused;
+                live.Push(samples, count, recording ? rec.Path : null, recording ? (double?)((double)rec.SamplesWritten / rec.SampleRate) : null);
+            }
+            rec?.Write(samples, count);
 
             if (!_vizActive)
                 return;
@@ -645,6 +673,7 @@ namespace FolderssVoice
         {
             // 팝업을 닫거나 퍼스펙티브를 닫음 → 녹음을 저장하고 장치를 놓는다(플러그인 종료 알림이 없으므로 여기서 마무리)
             StopRecording("창을 닫아 녹음을 저장했습니다");
+            _livePanel.Stop();
             _transcriptPanel.Shutdown();
             CloseCapture();
             StopPlayback();
@@ -711,6 +740,9 @@ namespace FolderssVoice
             UpdatePlayer();
             if (_player != null)
                 _transcriptPanel.SetPlayPosition(_player.Position.TotalSeconds);
+            _livePanel.Tick();
+            if (++_liveTicks % 60 == 0 && _livePanel.Current != null)
+                _livePanel.RefreshAvailability();     // 약 2초마다: 설정에서 허용을 풀면 곧 멈춘다
         }
 
         private void UpdateLevel()
@@ -1058,6 +1090,7 @@ namespace FolderssVoice
             yield return (Transcript.SidecarPath(wavPath), newWavPath == null ? null : Transcript.SidecarPath(newWavPath));
             yield return (Transcript.SidecarPath(wavPath) + ".bak", newWavPath == null ? null : Transcript.SidecarPath(newWavPath) + ".bak");
             yield return (System.IO.Path.ChangeExtension(wavPath, ".srt"), newWavPath == null ? null : System.IO.Path.ChangeExtension(newWavPath, ".srt"));
+            yield return (wavPath + LiveCaptionPanel.LiveSuffix, newWavPath == null ? null : newWavPath + LiveCaptionPanel.LiveSuffix);
         }
 
         private void UpdateFileButtons()

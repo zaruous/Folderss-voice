@@ -201,6 +201,78 @@ namespace FolderssVoice.UiTests
             }
         }
 
+        /// <summary>
+        /// 실시간 자막 스위치: 외부 인식 서버가 없거나 전송을 허용하지 않으면 비활성(이유는 툴팁), 저장해 둔 "켜짐"도 지운다.
+        /// 서버를 넣고 허용하면 켤 수 있지만 저절로 켜지지는 않는다. 모니터링을 꺼 두어 실제로는 아무것도 보내지 않는다.
+        /// </summary>
+        [UiFact]
+        public async Task LiveCaption_Toggle_EnabledOnlyWithAllowedServer()
+        {
+            var ui = UiThread.Instance;
+            var plugin = PluginUnderTest.Load(ui);
+            var m = plugin.Manager;
+            m.SetSetting("monitor", "false");
+            Window window = null;
+            try
+            {
+                // 1) 서버 없음 + 예전에 켜 둔 값 → 비활성, 꺼짐, 저장값도 false
+                m.SetSetting("api.url", null);
+                m.SetSetting("api.allowed", null);
+                m.SetSetting("liveCaption", "true");
+                window = ui.Run(() => plugin.OpenView());
+                var toggle = await ui.WaitFor(() => Ui.ById<CheckBox>(window, "LiveCaptionToggle"), Wait, "실시간 자막 스위치");
+                ui.Run(() =>
+                {
+                    Assert.False(toggle.IsEnabled);
+                    Assert.NotEqual(true, toggle.IsChecked);
+                    Assert.Contains("서버", toggle.ToolTip as string);
+                    Assert.NotNull(Ui.ById<ListBox>(window, "LiveCaptionList"));
+                    Assert.False(Ui.ById<Button>(window, "LiveCaptionCopy").IsEnabled);
+                });
+                Assert.Equal("false", m.GetSetting("liveCaption"));
+                ui.Run(() => Ui.Close(window));
+
+                // 2) 주소는 있지만 허용 안 함 → 비활성
+                m.SetSetting("api.url", "http://127.0.0.1:9/v1");
+                m.SetSetting("api.allowed", "false");
+                window = ui.Run(() => plugin.OpenView());
+                toggle = await ui.WaitFor(() => Ui.ById<CheckBox>(window, "LiveCaptionToggle"), Wait, "스위치");
+                ui.Run(() =>
+                {
+                    Assert.False(toggle.IsEnabled);
+                    Assert.Contains("허용", toggle.ToolTip as string);
+                });
+                ui.Run(() => Ui.Close(window));
+
+                // 3) 허용 → 켤 수 있지만 꺼진 채로 열린다. 켜면 저장되고 상태 줄에 보내는 곳을 알린다
+                m.SetSetting("api.allowed", "true");
+                window = ui.Run(() => plugin.OpenView());
+                toggle = await ui.WaitFor(() => Ui.ById<CheckBox>(window, "LiveCaptionToggle"), Wait, "스위치");
+                ui.Run(() =>
+                {
+                    Assert.True(toggle.IsEnabled);
+                    Assert.NotEqual(true, toggle.IsChecked);
+                    Ui.ClickToggle(toggle);
+                });
+                await ui.WaitUntil(() => m.GetSetting("liveCaption") == "true", Wait, "켜짐 저장");
+                ui.Run(() =>
+                {
+                    Assert.Contains("127.0.0.1:9", Ui.ById<TextBlock>(window, "StatusText").Text);
+                    // 모니터링이 꺼져 있으므로 보내지 않는다
+                    Assert.Contains("멈춤", Ui.ById<TextBlock>(window, "LiveCaptionState").Text);
+                });
+                _out.WriteLine("캡처: " + ui.Run(() => Ui.Snap(window, plugin.ShotFolder, "live-caption")));
+                Assert.Empty(ui.TakeErrors());
+            }
+            finally
+            {
+                ui.Run(() => Ui.Close(window));
+                m.SetSetting("liveCaption", null);
+                m.SetSetting("api.url", null);
+                m.SetSetting("api.allowed", null);
+            }
+        }
+
         private static void WriteWav(string path, int sampleRate, int dataBytes, int declared)
         {
             using (var w = new BinaryWriter(File.Create(path)))
