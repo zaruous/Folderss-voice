@@ -1,0 +1,362 @@
+[
+ {
+  "pair": 0,
+  "cond": "A",
+  "speakers": [
+   104,
+   105
+  ],
+  "cer_source": 0.044,
+  "cer_mix": 0.829,
+  "methods": {
+   "aiL": {
+    "name": "AI: SepFormer / Libri2Mix 학습 (8 kHz)",
+    "sisdr_improvement_db": 12.47,
+    "cer": 0.306,
+    "time_ratio": 0.66
+   },
+   "ai8": {
+    "name": "AI: SepFormer / WSJ0-2mix 학습 (8 kHz)",
+    "sisdr_improvement_db": 2.19,
+    "cer": 0.357,
+    "time_ratio": 0.65
+   },
+   "ai16": {
+    "name": "AI: SepFormer / WHAMR! 학습 (16 kHz, 잡음·울림)",
+    "sisdr_improvement_db": -0.92,
+    "cer": 0.453,
+    "time_ratio": 1.29
+   },
+   "nmf": {
+    "name": "알고리즘: NMF + 군집",
+    "sisdr_improvement_db": -5.46,
+    "cer": 1.087,
+    "time_ratio": 0.13
+   }
+  }
+ },
+ {
+  "pair": 0,
+  "cond": "B",
+  "speakers": [
+   104,
+   105
+  ],
+  "cer_source": 0.044,
+  "cer_mix": 0.809,
+  "methods": {
+   "aiL": {
+    "name": "AI: SepFormer / Libri2Mix 학습 (8 kHz)",
+    "sisdr_improvement_db": 9.33,
+    "cer": 0.503,
+    "time_ratio": 0.63
+   },
+   "ai8": {
+    "name": "AI: SepFormer / WSJ0-2mix 학습 (8 kHz)",
+    "sisdr_improvement_db": 0.19,
+    "cer": 0.897,
+    "time_ratio": 0.66
+   },
+   "ai16": {
+    "name": "AI: SepFormer / WHAMR! 학습 (16 kHz, 잡음·울림)",
+    "sisdr_improvement_db": -1.39,
+    "cer": 0.437,
+    "time_ratio": 1.3
+   },
+   "nmf": {
+    "name": "알고리즘: NMF + 군집",
+    "sisdr_improvement_db": -1.81,
+    "cer": 0.912,
+    "time_ratio": 0.1
+   }
+  }
+ },
+ {
+  "pair": 1,
+  "cond": "A",
+  "speakers": [
+   112,
+   118
+  ],
+  "cer_source": 0.0,
+  "cer_mix": 0.908,
+  "methods": {
+   "aiL": {
+    "name": "AI: SepFormer / Libri2Mix 학습 (8 kHz)",
+    "sisdr_improvement_db": 5.38,
+    "cer": 0.147,
+    "time_ratio": 0.8
+   },
+   "ai8": {
+    "name": "AI: SepFormer / WSJ0-2mix 학습 (8 kHz)",
+    "sisdr_improvement_db": 1.43,
+    "cer": 0.92,
+    "time_ratio": 0.67
+   },
+   "ai16": {
+    "name": "AI: SepFormer / WHAMR! 학습 (16 kHz, 잡음·울림)",
+    "sisdr_improvement_db": -5.72,
+    "cer": 0.376,
+    "time_ratio": 1.61
+   },
+   "nmf": {
+    "name": "알고리즘: NMF + 군집",
+    "sisdr_improvement_db": -3.13,
+    "cer": 0.913,
+    "time_ratio": 0.14
+   }
+  }
+ },
+ {
+  "pair": 1,
+  "cond": "B",
+  "speakers": [
+   112,
+   118
+  ],
+  "cer_source": 0.022,
+  "cer_mix": 0.896,
+  "methods": {
+   "aiL": {
+    "name": "AI: SepFormer / Libri2Mix 학습 (8 kHz)",
+    "sisdr_improvement_db": 2.67,
+    "cer": 0.47,
+    "time_ratio": 0.56
+   },
+   "ai8": {
+    "name": "AI: SepFormer / WSJ0-2mix 학습 (8 kHz)",
+    "sisdr_improvement_db": 2.74,
+    "cer": 0.821,
+    "time_ratio": 0.64
+   },
+   "ai16": {
+    "name": "AI: SepFormer / WHAMR! 학습 (16 kHz, 잡음·울림)",
+    "sisdr_improvement_db": -9.77,
+    "cer": 1.462,
+    "time_ratio": 1.23
+   },
+   "nmf": {
+    "name": "알고리즘: NMF + 군집",
+    "sisdr_improvement_db": -3.65,
+    "cer": 0.935,
+    "time_ratio": 0.16
+   }
+  }
+ },
+ {
+  "pair": 2,
+  "cond": "A",
+  "speakers": [
+   121,
+   126
+  ],
+  "cer_source": 0.0,
+  "cer_mix": 0.797,
+  "methods": {
+   "aiL": {
+    "name": "AI: SepFormer / Libri2Mix 학습 (8 kHz)",
+    "sisdr_improvement_db": 8.59,
+    "cer": 0.39,
+    "time_ratio": 0.54
+   },
+   "ai8": {
+    "name": "AI: SepFormer / WSJ0-2mix 학습 (8 kHz)",
+    "sisdr_improvement_db": 4.54,
+    "cer": 0.567,
+    "time_ratio": 0.58
+   },
+   "ai16": {
+    "name": "AI: SepFormer / WHAMR! 학습 (16 kHz, 잡음·울림)",
+    "sisdr_improvement_db": 3.99,
+    "cer": 0.388,
+    "time_ratio": 1.35
+   },
+   "nmf": {
+    "name": "알고리즘: NMF + 군집",
+    "sisdr_improvement_db": -3.51,
+    "cer": 1.0,
+    "time_ratio": 0.12
+   }
+  }
+ },
+ {
+  "pair": 2,
+  "cond": "B",
+  "speakers": [
+   121,
+   126
+  ],
+  "cer_source": 0.023,
+  "cer_mix": 0.937,
+  "methods": {
+   "aiL": {
+    "name": "AI: SepFormer / Libri2Mix 학습 (8 kHz)",
+    "sisdr_improvement_db": 0.85,
+    "cer": 1.091,
+    "time_ratio": 0.58
+   },
+   "ai8": {
+    "name": "AI: SepFormer / WSJ0-2mix 학습 (8 kHz)",
+    "sisdr_improvement_db": -0.31,
+    "cer": 0.957,
+    "time_ratio": 0.6
+   },
+   "ai16": {
+    "name": "AI: SepFormer / WHAMR! 학습 (16 kHz, 잡음·울림)",
+    "sisdr_improvement_db": 2.26,
+    "cer": 0.801,
+    "time_ratio": 1.19
+   },
+   "nmf": {
+    "name": "알고리즘: NMF + 군집",
+    "sisdr_improvement_db": -3.93,
+    "cer": 1.0,
+    "time_ratio": 0.11
+   }
+  }
+ },
+ {
+  "pair": 3,
+  "cond": "A",
+  "speakers": [
+   132,
+   137
+  ],
+  "cer_source": 0.057,
+  "cer_mix": 0.988,
+  "methods": {
+   "aiL": {
+    "name": "AI: SepFormer / Libri2Mix 학습 (8 kHz)",
+    "sisdr_improvement_db": 11.48,
+    "cer": 0.28,
+    "time_ratio": 0.6
+   },
+   "ai8": {
+    "name": "AI: SepFormer / WSJ0-2mix 학습 (8 kHz)",
+    "sisdr_improvement_db": 5.58,
+    "cer": 0.395,
+    "time_ratio": 0.67
+   },
+   "ai16": {
+    "name": "AI: SepFormer / WHAMR! 학습 (16 kHz, 잡음·울림)",
+    "sisdr_improvement_db": 1.84,
+    "cer": 0.464,
+    "time_ratio": 1.3
+   },
+   "nmf": {
+    "name": "알고리즘: NMF + 군집",
+    "sisdr_improvement_db": -3.21,
+    "cer": 1.0,
+    "time_ratio": 0.09
+   }
+  }
+ },
+ {
+  "pair": 3,
+  "cond": "B",
+  "speakers": [
+   132,
+   137
+  ],
+  "cer_source": 0.097,
+  "cer_mix": 0.988,
+  "methods": {
+   "aiL": {
+    "name": "AI: SepFormer / Libri2Mix 학습 (8 kHz)",
+    "sisdr_improvement_db": 4.18,
+    "cer": 0.876,
+    "time_ratio": 0.58
+   },
+   "ai8": {
+    "name": "AI: SepFormer / WSJ0-2mix 학습 (8 kHz)",
+    "sisdr_improvement_db": 1.92,
+    "cer": 0.849,
+    "time_ratio": 0.62
+   },
+   "ai16": {
+    "name": "AI: SepFormer / WHAMR! 학습 (16 kHz, 잡음·울림)",
+    "sisdr_improvement_db": 1.02,
+    "cer": 0.63,
+    "time_ratio": 1.18
+   },
+   "nmf": {
+    "name": "알고리즘: NMF + 군집",
+    "sisdr_improvement_db": -5.04,
+    "cer": 1.0,
+    "time_ratio": 0.1
+   }
+  }
+ },
+ {
+  "pair": 4,
+  "cond": "A",
+  "speakers": [
+   147,
+   149
+  ],
+  "cer_source": 0.018,
+  "cer_mix": 0.666,
+  "methods": {
+   "aiL": {
+    "name": "AI: SepFormer / Libri2Mix 학습 (8 kHz)",
+    "sisdr_improvement_db": 12.73,
+    "cer": 0.227,
+    "time_ratio": 0.57
+   },
+   "ai8": {
+    "name": "AI: SepFormer / WSJ0-2mix 학습 (8 kHz)",
+    "sisdr_improvement_db": 1.97,
+    "cer": 0.492,
+    "time_ratio": 0.59
+   },
+   "ai16": {
+    "name": "AI: SepFormer / WHAMR! 학습 (16 kHz, 잡음·울림)",
+    "sisdr_improvement_db": 0.57,
+    "cer": 0.083,
+    "time_ratio": 1.34
+   },
+   "nmf": {
+    "name": "알고리즘: NMF + 군집",
+    "sisdr_improvement_db": -3.16,
+    "cer": 1.109,
+    "time_ratio": 0.15
+   }
+  }
+ },
+ {
+  "pair": 4,
+  "cond": "B",
+  "speakers": [
+   147,
+   149
+  ],
+  "cer_source": 0.036,
+  "cer_mix": 0.741,
+  "methods": {
+   "aiL": {
+    "name": "AI: SepFormer / Libri2Mix 학습 (8 kHz)",
+    "sisdr_improvement_db": 9.57,
+    "cer": 0.554,
+    "time_ratio": 0.56
+   },
+   "ai8": {
+    "name": "AI: SepFormer / WSJ0-2mix 학습 (8 kHz)",
+    "sisdr_improvement_db": 0.36,
+    "cer": 0.607,
+    "time_ratio": 0.55
+   },
+   "ai16": {
+    "name": "AI: SepFormer / WHAMR! 학습 (16 kHz, 잡음·울림)",
+    "sisdr_improvement_db": -0.6,
+    "cer": 0.568,
+    "time_ratio": 1.18
+   },
+   "nmf": {
+    "name": "알고리즘: NMF + 군집",
+    "sisdr_improvement_db": -4.09,
+    "cer": 1.13,
+    "time_ratio": 0.14
+   }
+  }
+ }
+]
