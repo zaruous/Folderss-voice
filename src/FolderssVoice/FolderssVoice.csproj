@@ -6,6 +6,8 @@
     <Nullable>disable</Nullable>
     <!-- Windows가 아닌 곳(CI 등)에서도 컴파일만은 되게 한다. 실행은 Windows에서만 -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- 라이브러리 프로젝트는 NuGet DLL을 출력 폴더에 복사하지 않는다 → zip에 넣으려면 켜야 한다 -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
 
   <ItemGroup>
@@ -13,16 +15,28 @@
     <ProjectReference Include="..\..\contract\Folderss.PluginContract\Folderss.PluginContract.csproj" Private="false" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- WASAPI 캡처·장치 목록(NAudio.Wasapi), 재생(NAudio.WinMM). 둘 다 NAudio.Core를 끌어온다. zip에 함께 넣는다 -->
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
+  </ItemGroup>
+
   <!--
     빌드할 때마다 bin\<구성>\net8.0-windows\<AssemblyName>.zip 을 만든다.
-    NuGet 패키지 등 다른 DLL을 쓰면 SourceFiles에 추가한다 (예: $(OutDir)Newtonsoft.Json.dll).
+    NuGet DLL(NAudio.*)과 .deps.json도 넣는다 — Folderss의 플러그인 로드 영역은 .deps.json으로 의존 DLL을 찾는다.
+    계약 DLL은 Private=false라 출력 폴더에 없으므로 zip에도 들어가지 않는다.
   -->
   <Target Name="PackPlugin" AfterTargets="Build">
     <PropertyGroup>
       <PluginStage>$(IntermediateOutputPath)plugin-stage\</PluginStage>
     </PropertyGroup>
     <RemoveDir Directories="$(PluginStage)" />
-    <Copy SourceFiles="plugin.json;$(TargetPath)" DestinationFolder="$(PluginStage)" />
+    <ItemGroup>
+      <PluginFiles Include="plugin.json;$(OutDir)*.dll;$(OutDir)$(AssemblyName).deps.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(PluginFiles)" DestinationFolder="$(PluginStage)" />
+    <!-- 작업 프로세스(음성 인식·화자 분리)를 win-x64로 게시해 worker\ 에 넣는다. .NET 8 런타임은 Folderss가 이미 요구한다 -->
+    <Exec Command="dotnet publish &quot;$(MSBuildProjectDirectory)\..\FolderssVoice.Worker\FolderssVoice.Worker.csproj&quot; -c $(Configuration) -r win-x64 --self-contained false -o &quot;$(MSBuildProjectDirectory)\$(PluginStage)worker&quot; --nologo -v quiet -p:DebugType=none" />
     <ZipDirectory SourceDirectory="$(PluginStage)" DestinationFile="$(OutDir)$(AssemblyName).zip" Overwrite="true" />
     <Message Importance="high" Text="Folderss 플러그인: $(OutDir)$(AssemblyName).zip" />
   </Target>

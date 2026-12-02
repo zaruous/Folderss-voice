@@ -1,20 +1,78 @@
 # Folderss Voice
 
 [Folderss](https://github.com/zaruous/Folderss) 파일 관리자용 녹음기 플러그인입니다.
-[Folderss 플러그인 템플릿](https://github.com/zaruous/FolderssPLuginTemplate)에서 시작했습니다. 빌드·등록·화면 시험·릴리스 방법은 템플릿 README와 같습니다.
+[Folderss 플러그인 템플릿](https://github.com/zaruous/FolderssPLuginTemplate)에서 시작했습니다. 등록·화면 시험·릴리스 방법은 템플릿 README와 같습니다.
 
-## 빌드
+설계와 단계 계획: [`docs/design.md`](docs/design.md) · 화면 미리보기(브라우저): [`docs/ui-poc.html`](docs/ui-poc.html)
+
+## 기능
+
+| 기능 | 내용 |
+|---|---|
+| 장치 | Windows 녹음 장치 선택(기본 장치는 Windows 설정을 따라감), ↻ 새로 고침 |
+| 모니터링 | 녹음하지 않을 때도 레벨 미터와 주파수 보기. **화면이 보일 때만** 마이크를 연다. 끄면 마이크를 닫는다 |
+| 시각화 | 스펙트로그램(시간×주파수, 약 10초), 스펙트럼, 파형. 세로축 50 Hz~8 kHz 로그 |
+| 레벨·게인 | 피크 미터, 피크 유지, 클리핑(CLIP) 표시. 녹음 게인 0~+24 dB(녹음 파일에만 적용 — Windows 마이크 볼륨은 바꾸지 않음) |
+| 녹음 | 녹음 / 일시정지·재개 / 중지. 16-bit PCM 모노 WAV, 장치 샘플레이트. 일시정지 구간은 파일에 들어가지 않음 |
+| 녹음 파일(오른쪽) | 최근 것부터, 길이·크기 표시. 재생·위치 이동, 이름 변경, 휴지통으로 삭제, 탐색기에서 보기, 폴더 바꾸기 |
+| 복구 | 1초마다 헤더를 갱신해, Folderss가 비정상 종료돼도 그때까지 녹음이 남는다. 그런 파일은 "복구 필요"로 표시되고 `복구`로 고친다 |
+
+단축키(플러그인 화면 안): `Space` 녹음·일시정지, `Ctrl+.` 중지. 기본 저장 폴더: `내 음악\Folderss Recordings`.
+
+**주의**: 창(또는 퍼스펙티브)을 닫으면 녹음을 저장하고 멈춥니다. 퍼스펙티브에서 다른 화면으로 전환만 하면 녹음은 계속됩니다.
+
+### 화자 구분 자막 (2단계)
+
+| 기능 | 내용 |
+|---|---|
+| 자막 만들기 | 고른 녹음을 **이 PC에서** 화자를 나누고 받아쓴다(음성을 밖으로 보내지 않음). 화자 수는 자동 또는 직접 지정 |
+| 모델 | 처음 한 번 [받기]를 눌러 내려받는다(약 390MB, huggingface.co, SHA-256 확인). 인터넷이 막혀 있으면 모델 폴더에 직접 넣을 수 있다 |
+| 화자 이름 | 화자 칸에서 이름을 바꾸면 그 화자의 모든 줄에 반영. 같은 이름이 둘이면 합치기 |
+| 줄 고치기 | 줄마다 화자·글 수정, 시각을 누르면 그 위치부터 재생, 재생 중인 줄 강조 |
+| 화자 잘라내기 | 그 화자가 말한 구간만 이어 붙인 WAV(`원본_이름.wav`). 겹쳐 말한 구간은 기본 제외 |
+| SRT 내보내기 | 녹음 옆 `.srt` |
+| 외부 인식 서버 | (선택) OpenAI 호환 서버(`/v1/audio/transcriptions`)에 받아쓰기를 맡긴다. Folderss 설정 > 녹음기에서 주소를 넣고 **전송을 허용**해야 선택 항목에 나타나고, 그 항목을 골라 실행할 때만 보낸다. 화자 나누기는 이 PC에서 하고 줄마다 잘라낸 소리만 보낸다 |
+
+### 실시간 자막
+
+| 항목 | 내용 |
+|---|---|
+| 동작 | 모니터링 중 마이크 소리를 말 구간(쉼 0.8초 기준, 최대 12초)으로 끊어 외부 인식 서버로 보내고, 돌아온 글을 화면 아래에 차례대로 붙인다. 3초보다 짧은 말은 2.5초 안에 이어지는 다음 말과 합쳐 보낸다(짧은 조각에서 없는 말을 지어내는 것 줄이기). [지우기]·[복사] |
+| 문맥 | 설정 > 녹음기 **실시간 자막 문맥**: 앞에서 받아쓴 글 몇 개(0~5, 최대 300자)를 다음 요청의 `prompt`로 함께 보낸다. **기본 0(보내지 않음)** — 이어지는 대본에서는 나아졌지만 주제가 바뀌는 대화에서는 앞 글에 끌려가 오히려 나빠져서. 실시간 자막을 다시 켤 때부터 적용 |
+| 서버 전송 조건 | 설정 > 녹음기에서 서버를 넣고 **전송을 허용**했을 때만 **실시간 자막** 스위치를 켤 수 있고(기본 꺼짐), 스위치를 켠 상태에서 **모니터링이 실제로 듣는 동안**(화면이 보이고 모니터링 체크)만 보낸다. 모니터링 체크만으로는 보내지 않는다. 켜는 순간 보내는 곳을 상태 줄에 알린다 |
+| 화자 | 구분하지 않는다. 화자는 녹음 뒤 [자막 만들기]가 붙인다 |
+| 지연 | 글자 단위가 아니라 **말 구간 단위**: 말이 끝나고(0.8초 쉼) 서버 응답이 올 때까지 늦게 나온다. 짧은 말은 다음 말을 최대 2.5초 기다린다. 쉬지 않고 길게 말하면 최대 12초마다 끊어 보낸다 |
+| 녹음과 함께 | 녹음 중에 시작한 말은 녹음 기준 시각으로 `녹음.wav.live.txt`에 남긴다(`[00:03:21.4] 글`). `.voice.json`은 건드리지 않는다 |
+| 서버가 멈추면 | 한 번 실패는 알리고 계속, 세 번 연달아 실패하면 멈추고 스위치를 끈다. 서버가 따라오지 못하면 가장 오래된 대기 구간부터 건너뛴다 |
+
+자막 원본은 녹음 옆 `녹음.wav.voice.json`이고 고칠 때마다 저장됩니다. 인식·화자 분리는 별도 작업 프로세스(`worker\FolderssVoice.Worker.exe`, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx))에서 돕니다.
+
+잡음 보정(3단계), 겹친 목소리 분리(4단계)는 아직 없습니다. 겹친 목소리 분리의 현재 수준은 [실험 기록](docs/experiments/overlap-separation/README.md)에 있습니다.
+
+## 빌드·시험
 
 ```powershell
-dotnet build src/FolderssVoice
+dotnet build src/FolderssVoice                 # → src/FolderssVoice/bin/Debug/net8.0-windows/FolderssVoice.zip
+dotnet test tests/FolderssVoice.Tests          # 오디오 핵심 단위 시험 (Linux에서도 실행)
+pwsh scripts/ui-test.ps1                       # 화면 시험 (Windows, 숨은 데스크톱)
 ```
 
-결과: `src/FolderssVoice/bin/Debug/net8.0-windows/FolderssVoice.zip` → Folderss `⋯ 메뉴 > 설정 > 플러그인 > 플러그인 찾기…`로 등록
+zip을 Folderss `⋯ 메뉴 > 설정 > 플러그인 > 플러그인 찾기…`로 등록하고 `⋯ 메뉴 > 플러그인 > 녹음기`로 실행합니다.
+zip에는 `NAudio.*.dll`과 `FolderssVoice.deps.json`이 함께 들어 있어야 합니다(Folderss가 의존 DLL을 `.deps.json`으로 찾음).
 
 ## 폴더 구조
 
 | 경로 | 내용 |
 |---|---|
-| `src/FolderssVoice/` | 플러그인 코드, `plugin.json` |
-| `tests/FolderssVoice.UiTests/` | 헤드리스 화면 시험(Windows 전용, `pwsh scripts/ui-test.ps1`) |
-| `contract/Folderss.PluginContract/` | Folderss 계약 사본(컴파일용, zip에 넣지 않음) |
+| `src/FolderssVoice/Core/` | FFT·샘플 변환·WAV 쓰기·파일 목록/복구 (WPF·NAudio 없음 → 단위 시험 대상) |
+| `src/FolderssVoice/Platform/` | WASAPI 캡처, 재생, 휴지통 (Windows 전용, NAudio) |
+| `src/FolderssVoice/RecorderView.cs`, `TranscriptPanel.cs` | 화면 |
+| `src/FolderssVoice.Worker/` | 인식·화자 분리 작업 프로세스 (net8.0, sherpa-onnx) |
+| `tests/FolderssVoice.Tests/` | 단위 시험 (net8.0, `Core` 소스 링크) |
+| `tests/FolderssVoice.UiTests/` | 헤드리스 화면 시험 (Windows 전용) |
+| `contract/Folderss.PluginContract/` | Folderss 계약 사본 (컴파일용, zip에 넣지 않음) |
+| `docs/` | 설계서, UI 미리보기 |
+
+## 의존성
+
+[NAudio](https://github.com/naudio/NAudio) 2.2.1 (`NAudio.Wasapi`, `NAudio.WinMM`, MIT), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 2.0.3 (Apache-2.0, onnxruntime MIT 포함). 모델과 라이선스는 `docs/design.md` "2단계 구현 기록 > 모델".

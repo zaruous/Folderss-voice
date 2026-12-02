@@ -3,3 +3,10 @@ obj/
 .vs/
 *.user
 *.suo
+
+# 실험 산출물
+docs/experiments/**/out/
+docs/experiments/**/data/
+docs/experiments/**/models/
+docs/experiments/**/pretrained_models/
+.venv/
