@@ -35,6 +35,8 @@
       <PluginFiles Include="plugin.json;$(OutDir)*.dll;$(OutDir)$(AssemblyName).deps.json" />
     </ItemGroup>
     <Copy SourceFiles="@(PluginFiles)" DestinationFolder="$(PluginStage)" />
+    <!-- 작업 프로세스(음성 인식·화자 분리)를 win-x64로 게시해 worker\ 에 넣는다. .NET 8 런타임은 Folderss가 이미 요구한다 -->
+    <Exec Command="dotnet publish &quot;$(MSBuildProjectDirectory)\..\FolderssVoice.Worker\FolderssVoice.Worker.csproj&quot; -c $(Configuration) -r win-x64 --self-contained false -o &quot;$(MSBuildProjectDirectory)\$(PluginStage)worker&quot; --nologo -v quiet -p:DebugType=none" />
     <ZipDirectory SourceDirectory="$(PluginStage)" DestinationFile="$(OutDir)$(AssemblyName).zip" Overwrite="true" />
     <Message Importance="high" Text="Folderss 플러그인: $(OutDir)$(AssemblyName).zip" />
   </Target>

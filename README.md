@@ -5,7 +5,7 @@
 
 설계와 단계 계획: [`docs/design.md`](docs/design.md) · 화면 미리보기(브라우저): [`docs/ui-poc.html`](docs/ui-poc.html)
 
-## 기능 (1단계)
+## 기능
 
 | 기능 | 내용 |
 |---|---|
@@ -21,7 +21,20 @@
 
 **주의**: 창(또는 퍼스펙티브)을 닫으면 녹음을 저장하고 멈춥니다. 퍼스펙티브에서 다른 화면으로 전환만 하면 녹음은 계속됩니다.
 
-자막(2단계), 노이즈 제거·화자 분리·LLM 연동(3단계)은 아직 없습니다.
+### 화자 구분 자막 (2단계)
+
+| 기능 | 내용 |
+|---|---|
+| 자막 만들기 | 고른 녹음을 **이 PC에서** 화자를 나누고 받아쓴다(음성을 밖으로 보내지 않음). 화자 수는 자동 또는 직접 지정 |
+| 모델 | 처음 한 번 [받기]를 눌러 내려받는다(약 390MB, huggingface.co, SHA-256 확인). 인터넷이 막혀 있으면 모델 폴더에 직접 넣을 수 있다 |
+| 화자 이름 | 화자 칸에서 이름을 바꾸면 그 화자의 모든 줄에 반영. 같은 이름이 둘이면 합치기 |
+| 줄 고치기 | 줄마다 화자·글 수정, 시각을 누르면 그 위치부터 재생, 재생 중인 줄 강조 |
+| 화자 잘라내기 | 그 화자가 말한 구간만 이어 붙인 WAV(`원본_이름.wav`). 겹쳐 말한 구간은 기본 제외 |
+| SRT 내보내기 | 녹음 옆 `.srt` |
+
+자막 원본은 녹음 옆 `녹음.wav.voice.json`이고 고칠 때마다 저장됩니다. 인식·화자 분리는 별도 작업 프로세스(`worker\FolderssVoice.Worker.exe`, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx))에서 돕니다.
+
+잡음 보정(3단계), 겹친 목소리 분리(4단계)는 아직 없습니다. 겹친 목소리 분리의 현재 수준은 [실험 기록](docs/experiments/overlap-separation/README.md)에 있습니다.
 
 ## 빌드·시험
 
@@ -40,7 +53,8 @@ zip에는 `NAudio.*.dll`과 `FolderssVoice.deps.json`이 함께 들어 있어야
 |---|---|
 | `src/FolderssVoice/Core/` | FFT·샘플 변환·WAV 쓰기·파일 목록/복구 (WPF·NAudio 없음 → 단위 시험 대상) |
 | `src/FolderssVoice/Platform/` | WASAPI 캡처, 재생, 휴지통 (Windows 전용, NAudio) |
-| `src/FolderssVoice/RecorderView.cs` | 화면 |
+| `src/FolderssVoice/RecorderView.cs`, `TranscriptPanel.cs` | 화면 |
+| `src/FolderssVoice.Worker/` | 인식·화자 분리 작업 프로세스 (net8.0, sherpa-onnx) |
 | `tests/FolderssVoice.Tests/` | 단위 시험 (net8.0, `Core` 소스 링크) |
 | `tests/FolderssVoice.UiTests/` | 헤드리스 화면 시험 (Windows 전용) |
 | `contract/Folderss.PluginContract/` | Folderss 계약 사본 (컴파일용, zip에 넣지 않음) |
@@ -48,4 +62,4 @@ zip에는 `NAudio.*.dll`과 `FolderssVoice.deps.json`이 함께 들어 있어야
 
 ## 의존성
 
-[NAudio](https://github.com/naudio/NAudio) 2.2.1 (`NAudio.Wasapi`, `NAudio.WinMM`, MIT).
+[NAudio](https://github.com/naudio/NAudio) 2.2.1 (`NAudio.Wasapi`, `NAudio.WinMM`, MIT), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 2.0.3 (Apache-2.0, onnxruntime MIT 포함). 모델과 라이선스는 `docs/design.md` "2단계 구현 기록 > 모델".

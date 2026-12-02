@@ -19,6 +19,10 @@ namespace FolderssVoice.Core
         public int SampleRate { get; set; }
         public int Channels { get; set; }
         public int BitsPerSample { get; set; }
+        /// <summary>IEEE float 샘플인가(format 3).</summary>
+        public bool IsFloat { get; set; }
+        /// <summary>한 프레임(모든 채널)의 바이트 수.</summary>
+        public int BlockAlign { get { return Channels * BitsPerSample / 8; } }
         public long DataOffset { get; set; }
         /// <summary>헤더에 적힌 data 길이.</summary>
         public long DeclaredDataBytes { get; set; }
@@ -112,8 +116,9 @@ namespace FolderssVoice.Core
                     r.ReadInt32();
                     r.ReadInt16();
                     info.BitsPerSample = r.ReadInt16();
-                    // 1 = PCM, 0xFFFE = Extensible(PCM으로 가정). 그 밖(압축)은 목록에만 보이고 재생·복구하지 않는다.
-                    haveFmt = format == 1 || format == unchecked((short)0xFFFE);
+                    // 1 = PCM, 3 = IEEE float, 0xFFFE = Extensible(PCM으로 가정). 그 밖(압축)은 목록에만 보이고 재생·복구하지 않는다.
+                    info.IsFloat = format == 3;
+                    haveFmt = format == 1 || format == 3 || format == unchecked((short)0xFFFE);
                 }
                 else if (id == "data")
                 {

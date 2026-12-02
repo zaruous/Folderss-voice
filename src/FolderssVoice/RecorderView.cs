@@ -98,6 +98,7 @@ namespace FolderssVoice
         private Slider _seek;
         private TextBlock _playTime;
         private StackPanel _inlinePanel;
+        private TranscriptPanel _transcriptPanel;
 
         public RecorderView(IPluginManager manager)
         {
@@ -140,8 +141,9 @@ namespace FolderssVoice
             ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) });
 
             var left = new Grid { Margin = new Thickness(12, 10, 12, 10) };
-            for (int i = 0; i < 6; i++)
-                left.RowDefinitions.Add(new RowDefinition { Height = i == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+            // 0 장치 / 1 게인 / 2 시각화 / 3 녹음 제어 / 4 단축키 안내 / 5 상태 / 6 자막
+            for (int i = 0; i < 7; i++)
+                left.RowDefinitions.Add(new RowDefinition { Height = i == 2 ? new GridLength(1, GridUnitType.Star) : i == 6 ? new GridLength(1.5, GridUnitType.Star) : GridLength.Auto });
             Children.Add(left);
 
             // 1. 장치·모니터링·레벨
@@ -212,7 +214,7 @@ namespace FolderssVoice
             left.Children.Add(gainRow);
 
             // 3. 시각화
-            var viz = new Grid { MinHeight = 140, ClipToBounds = true, Background = new SolidColorBrush(Color.FromRgb(0x0E, 0x10, 0x13)) };
+            var viz = new Grid { MinHeight = 90, ClipToBounds = true, Background = new SolidColorBrush(Color.FromRgb(0x0E, 0x10, 0x13)) };
             var image = Id(new Image { Source = _bitmap, Stretch = Stretch.Fill, Margin = new Thickness(40, 0, 0, 0) }, "VizImage");
             RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.LowQuality);
             viz.Children.Add(image);
@@ -263,6 +265,10 @@ namespace FolderssVoice
             _statusText.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
             Grid.SetRow(_statusText, 5);
             left.Children.Add(_statusText);
+
+            _transcriptPanel = new TranscriptPanel(_m, PlayAt, SetStatus, path => RefreshFiles(path)) { Margin = new Thickness(0, 8, 0, 0), MinHeight = 120 };
+            Grid.SetRow(_transcriptPanel, 6);
+            left.Children.Add(_transcriptPanel);
 
             // 오른쪽: 녹음 파일
             var right = new DockPanel();
@@ -635,6 +641,7 @@ namespace FolderssVoice
         {
             // 팝업을 닫거나 퍼스펙티브를 닫음 → 녹음을 저장하고 장치를 놓는다(플러그인 종료 알림이 없으므로 여기서 마무리)
             StopRecording("창을 닫아 녹음을 저장했습니다");
+            _transcriptPanel.Shutdown();
             CloseCapture();
             StopPlayback();
             _tick.Stop();
@@ -647,7 +654,9 @@ namespace FolderssVoice
 
         private void OnPreviewKeyDown(object sender, KeyEventArgs e)
         {
-            if (Keyboard.FocusedElement is TextBox)
+            // 글 입력 중이거나 자막 패널·콤보 상자에 포커스가 있으면 Space를 가로채지 않는다
+            var focused = Keyboard.FocusedElement as DependencyObject;
+            if (focused is TextBox || focused is ComboBox || focused is ComboBoxItem || (focused is Visual && _transcriptPanel.IsAncestorOf(focused)))
                 return;
             if (e.Key == Key.Space && Keyboard.Modifiers == ModifierKeys.None)
             {
@@ -696,6 +705,8 @@ namespace FolderssVoice
             if (rec != null)
                 _timerText.Text = Format(rec.Duration, true);
             UpdatePlayer();
+            if (_player != null)
+                _transcriptPanel.SetPlayPosition(_player.Position.TotalSeconds);
         }
 
         private void UpdateLevel()
@@ -967,7 +978,7 @@ namespace FolderssVoice
             _list.Items.Clear();
             if (rec != null)
             {
-                var item = new ListBoxItem { IsEnabled = false, Content = FileRow("● 녹음 중 — " + System.IO.Path.GetFileNameWithoutExtension(rec.Path), "쓰는 중", null) };
+                var item = new ListBoxItem { IsEnabled = false, Content = FileRow("● 녹음 중 — " + System.IO.Path.GetFileNameWithoutExtension(rec.Path), "쓰는 중", null, false) };
                 AutomationProperties.SetAutomationId(item, "RecordingItem");
                 _list.Items.Add(item);
             }
@@ -975,8 +986,9 @@ namespace FolderssVoice
             foreach (var f in files)
             {
                 string meta = f.Valid ? Format(f.Duration) + " · " + FormatSize(f.SizeBytes) : FormatSize(f.SizeBytes);
-                string tag = !f.Valid ? "읽을 수 없음" : f.NeedsRepair ? "복구 필요" : null;
-                var item = new ListBoxItem { Tag = f, Content = FileRow(f.Name, meta, tag), ToolTip = f.Path };
+                bool warn = !f.Valid || f.NeedsRepair;
+                string tag = !f.Valid ? "읽을 수 없음" : f.NeedsRepair ? "복구 필요" : File.Exists(Transcript.SidecarPath(f.Path)) ? "자막" : null;
+                var item = new ListBoxItem { Tag = f, Content = FileRow(f.Name, meta, tag, warn), ToolTip = f.Path };
                 _list.Items.Add(item);
                 if (selectPath != null && string.Equals(f.Path, selectPath, StringComparison.OrdinalIgnoreCase))
                     toSelect = item;
@@ -987,7 +999,7 @@ namespace FolderssVoice
             UpdateFileButtons();
         }
 
-        private static FrameworkElement FileRow(string name, string meta, string tag)
+        private static FrameworkElement FileRow(string name, string meta, string tag, bool warn)
         {
             var panel = new StackPanel { Margin = new Thickness(2, 3, 2, 3) };
             panel.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = FontWeights.Medium });
@@ -997,8 +1009,9 @@ namespace FolderssVoice
             line.Children.Add(m);
             if (tag != null)
             {
-                var b = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(2), Padding = new Thickness(4, 0, 4, 0), Margin = new Thickness(6, 0, 0, 0), BorderBrush = Brushes.Orange };
-                b.Child = new TextBlock { Text = tag, FontSize = 10, Foreground = Brushes.Orange };
+                var brush = warn ? Brushes.Orange : Brushes.SeaGreen;
+                var b = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(2), Padding = new Thickness(4, 0, 4, 0), Margin = new Thickness(6, 0, 0, 0), BorderBrush = brush };
+                b.Child = new TextBlock { Text = tag, FontSize = 10, Foreground = brush };
                 line.Children.Add(b);
             }
             panel.Children.Add(line);
@@ -1013,6 +1026,34 @@ namespace FolderssVoice
             _inlinePanel.Children.Clear();
             UpdateFileButtons();
             UpdatePlayer();
+            _transcriptPanel.SetFile(f);
+        }
+
+        /// <summary>고른 녹음을 그 시각부터 재생한다(자막 줄·화자 들어보기).</summary>
+        private void PlayAt(double seconds)
+        {
+            if (!EnsurePlayer())
+                return;
+            try
+            {
+                _player.Position = TimeSpan.FromSeconds(seconds);
+                if (!_player.Playing)
+                    _player.Play();
+            }
+            catch (Exception ex)
+            {
+                SetStatus("재생하지 못했습니다: " + ex.Message);
+                StopPlayback();
+            }
+            UpdatePlayer();
+        }
+
+        /// <summary>녹음과 함께 움직여야 하는 파일: 자막 사이드카, 그 백업, 내보낸 SRT. (지금 경로, 새 녹음 경로일 때의 경로)</summary>
+        private static IEnumerable<(string From, string To)> Companions(string wavPath, string newWavPath)
+        {
+            yield return (Transcript.SidecarPath(wavPath), newWavPath == null ? null : Transcript.SidecarPath(newWavPath));
+            yield return (Transcript.SidecarPath(wavPath) + ".bak", newWavPath == null ? null : Transcript.SidecarPath(newWavPath) + ".bak");
+            yield return (System.IO.Path.ChangeExtension(wavPath, ".srt"), newWavPath == null ? null : System.IO.Path.ChangeExtension(newWavPath, ".srt"));
         }
 
         private void UpdateFileButtons()
@@ -1140,11 +1181,18 @@ namespace FolderssVoice
                 StopPlayback();
                 try
                 {
+                    foreach (var c in Companions(f.Path, target))
+                        if (File.Exists(c.From) && File.Exists(c.To))
+                            throw new IOException("같은 이름의 자막 파일이 이미 있습니다: " + System.IO.Path.GetFileName(c.To));
                     File.Move(f.Path, target);
+                    foreach (var c in Companions(f.Path, target))
+                        if (File.Exists(c.From))
+                            File.Move(c.From, c.To);
                 }
                 catch (Exception ex)
                 {
                     error.Text = "이름을 바꾸지 못했습니다: " + ex.Message;
+                    RefreshFiles(File.Exists(target) ? target : f.Path);
                     return;
                 }
                 _inlinePanel.Children.Clear();
@@ -1175,7 +1223,7 @@ namespace FolderssVoice
             if (f == null)
                 return;
             _inlinePanel.Children.Clear();
-            var text = new TextBlock { Text = System.IO.Path.GetFileName(f.Path) + "을(를) 휴지통으로 옮깁니다.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
+            var text = new TextBlock { Text = System.IO.Path.GetFileName(f.Path) + (File.Exists(Transcript.SidecarPath(f.Path)) ? "과(와) 그 자막" : "") + "을(를) 휴지통으로 옮깁니다.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
             var ok = Id(SmallButton("휴지통으로", null), "DeleteOkButton");
             ok.Foreground = Brushes.IndianRed;
             var cancel = SmallButton("취소", null);
@@ -1184,7 +1232,7 @@ namespace FolderssVoice
                 StopPlayback();
                 try
                 {
-                    RecycleBin.Send(f.Path);
+                    RecycleBin.Send(new[] { f.Path }.Concat(Companions(f.Path, null).Select(c => c.From).Where(File.Exists)).ToArray());
                 }
                 catch (Exception ex)
                 {

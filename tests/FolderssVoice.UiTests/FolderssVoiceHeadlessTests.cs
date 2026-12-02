@@ -1,8 +1,10 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using FolderssVoice.UiTests.Headless;
 using Xunit;
@@ -86,6 +88,62 @@ namespace FolderssVoice.UiTests
                 await ui.WaitUntil(() => repair.Visibility == Visibility.Collapsed, Wait, "복구 후 버튼 숨김");
                 ui.Run(() => Assert.True(Ui.ById<Button>(window, "PlayButton").IsEnabled));
                 Assert.Equal(8000u, BitConverter.ToUInt32(File.ReadAllBytes(Path.Combine(folder, "broken.wav")), 40));
+                Assert.Empty(ui.TakeErrors());
+            }
+            finally
+            {
+                ui.Run(() => Ui.Close(window));
+            }
+        }
+
+        /// <summary>
+        /// 자막(사이드카)이 있는 녹음을 고르면 화자·줄이 보이고, 화자 이름을 바꾸면 그 화자의 모든 줄에 반영되어 저장된다.
+        /// [잘라내기]는 그 화자 구간만 이어 붙인 새 WAV를 만든다. 인식 모델·작업 프로세스 없이 도는 부분만 본다.
+        /// </summary>
+        [UiFact]
+        public async Task Transcript_RenameSpeaker_UpdatesLines_AndCutCreatesFile()
+        {
+            var ui = UiThread.Instance;
+            var plugin = PluginUnderTest.Load(ui);
+            string folder = Path.Combine(plugin.Root, "recordings-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            string wav = Path.Combine(folder, "meeting.wav"), sidecar = wav + ".voice.json";
+            WriteWav(wav, 8000, dataBytes: 8000 * 2 * 6, declared: 8000 * 2 * 6);      // 6초
+            File.WriteAllText(sidecar, "{\"version\":1,\"speakers\":[{\"id\":\"S1\",\"name\":\"화자 1\"},{\"id\":\"S2\",\"name\":\"화자 2\"}],"
+                + "\"lines\":[{\"start\":0.5,\"end\":2.0,\"speaker\":\"S1\",\"text\":\"안녕하세요\"},{\"start\":2.5,\"end\":4.0,\"speaker\":\"S2\",\"text\":\"네\"},"
+                + "{\"start\":4.5,\"end\":5.5,\"speaker\":\"S1\",\"text\":\"시작하죠\"}]}");
+            plugin.Manager.SetSetting("monitor", "false");
+            plugin.Manager.SetSetting("folder", folder);
+            var window = ui.Run(() => plugin.OpenView());
+            try
+            {
+                var files = await ui.WaitFor(() => Ui.ById<ListBox>(window, "FileList"), Wait, "파일 목록");
+                await ui.WaitUntil(() => files.Items.Count == 1, Wait, "녹음 한 개");
+                ui.Run(() => Ui.Select(files, 0));
+                var lines = Ui.ById<ListBox>(window, "TranscriptList");
+                await ui.WaitUntil(() => lines.Items.Count == 3, Wait, "자막 세 줄");
+                var name = await ui.WaitFor(() => Ui.ById<TextBox>(window, "SpeakerName_S1"), Wait, "화자 1 이름 칸");
+                ui.Run(() =>
+                {
+                    Assert.True(Ui.ById<Button>(window, "SrtButton").IsEnabled);
+                    Ui.Focus(name);
+                    name.Text = "김과장";
+                    Ui.Press(name, Key.Enter);
+                });
+                await ui.WaitUntil(() => File.ReadAllText(sidecar).Contains("김과장"), Wait, "이름이 사이드카에 저장됨");
+                await ui.WaitUntil(() => lines.Items.Count == 3 && Ui.FindAll<ComboBox>(lines).Count >= 3, Wait, "줄 다시 그림");
+                ui.Run(() =>
+                {
+                    var shown = Ui.FindAll<ComboBox>(lines).Select(c => (string)((ComboBoxItem)c.SelectedItem).Content).ToList();
+                    Assert.Equal(new[] { "김과장", "화자 2", "김과장" }, shown.Take(3));
+                });
+                _out.WriteLine("캡처: " + ui.Run(() => Ui.Snap(window, plugin.ShotFolder, "transcript")));
+
+                ui.Run(() => Ui.Click(Ui.ById<Button>(window, "SpeakerCut_S1")));
+                string cut = Path.Combine(folder, "meeting_김과장.wav");
+                await ui.WaitUntil(() => File.Exists(cut) && files.Items.Count == 2, Wait, "잘라낸 파일");
+                // 0.35~2.15초 + 무음 0.2초 + 4.35~5.65초 = 3.3초 (앞뒤 여유 0.15초씩)
+                Assert.Equal(44 + (long)(3.3 * 8000) * 2, new FileInfo(cut).Length);
                 Assert.Empty(ui.TakeErrors());
             }
             finally
