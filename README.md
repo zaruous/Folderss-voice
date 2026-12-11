@@ -45,6 +45,18 @@
 | 녹음과 함께 | 녹음 중에 시작한 말은 녹음 기준 시각으로 `녹음.wav.live.txt`에 남긴다(`[00:03:21.4] 글`). `.voice.json`은 건드리지 않는다 |
 | 서버가 멈추면 | 한 번 실패는 알리고 계속, 세 번 연달아 실패하면 멈추고 스위치를 끈다. 서버가 따라오지 못하면 가장 오래된 대기 구간부터 건너뛴다 |
 
+### 받아쓰기 (탭)
+
+화면 위쪽 `음성 관리자 | 받아쓰기`에서 고른다(항상 음성 관리자로 열림). Win+H(Windows 음성 입력)가 몇 초 조용하면 꺼지는 것을 대신하려고 만들었다.
+
+| 항목 | 내용 |
+|---|---|
+| 동작 | [받아쓰기 시작]부터 [중지]까지 계속 듣고, 확정된 글을 큰 글 칸 **맨 끝**에 줄로 이어 붙인다. 조용해도 멈추지 않는다. 글 칸은 직접 고칠 수 있고 [복사]·[저장…]·[지우기](Ctrl+Z로 되돌림). 쓰는 동안 자동 임시 저장, 다시 열면 이어짐 |
+| 엔진 | **Windows 음성 인식**(말하는 중 글이 회색으로 먼저 보임) 또는 **사내 인식 서버**(말이 끝난 뒤 나옴). 각각 설정 > 녹음기에서 허용해야 고를 수 있다(기본 둘 다 꺼짐) |
+| 언어 | Windows 엔진: 이 PC에 설치된 음성 인식 언어를 확인해 고른다. 기본은 저장값 → 한국어 → Windows 음성 언어. 한국어가 없으면 Windows 설정(시간 및 언어 > 음성)을 여는 버튼을 보인다 |
+| 전송 | Windows 엔진은 Windows가 마이크 소리를 **Microsoft 온라인 음성 인식**으로 보낸다(Win+H와 같은 방식, Windows의 '온라인 음성 인식' 설정 필요). 서버 엔진은 사내 서버로 말 구간마다 보낸다 |
+| 마이크 | 받아쓰기 탭이 보일 때만 듣는다. 음성 관리자로 바꾸거나 창을 가리면 멈춘다. 받아쓰기로 바꾸면 음성 관리자의 모니터링은 닫힌다(녹음 중이던 녹음은 계속) |
+
 자막 원본은 녹음 옆 `녹음.wav.voice.json`이고 고칠 때마다 저장됩니다. 인식·화자 분리는 별도 작업 프로세스(`worker\FolderssVoice.Worker.exe`, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx))에서 돕니다.
 
 잡음 보정(3단계), 겹친 목소리 분리(4단계)는 아직 없습니다. 겹친 목소리 분리의 현재 수준은 [실험 기록](docs/experiments/overlap-separation/README.md)에 있습니다.
@@ -68,6 +80,7 @@ zip에는 `NAudio.*.dll`과 `FolderssVoice.deps.json`이 함께 들어 있어야
 | `src/FolderssVoice/Platform/` | WASAPI 캡처, 재생, 휴지통 (Windows 전용, NAudio) |
 | `src/FolderssVoice/RecorderView.cs`, `TranscriptPanel.cs` | 화면 |
 | `src/FolderssVoice.Worker/` | 인식·화자 분리 작업 프로세스 (net8.0, sherpa-onnx) |
+| `src/FolderssVoice.Dictation/` | 받아쓰기 작업 프로세스 (Windows.Media.SpeechRecognition, net8.0-windows10.0.19041.0) |
 | `tests/FolderssVoice.Tests/` | 단위 시험 (net8.0, `Core` 소스 링크) |
 | `tests/FolderssVoice.UiTests/` | 헤드리스 화면 시험 (Windows 전용) |
 | `contract/Folderss.PluginContract/` | Folderss 계약 사본 (컴파일용, zip에 넣지 않음) |

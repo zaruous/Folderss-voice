@@ -1,8 +1,8 @@
 {
   "id": "zaruous.folderss-voice",
   "name": "녹음기",
-  "version": "0.4.0",
-  "description": "마이크 녹음, 주파수 모니터링, 화자 구분 자막, 실시간 자막",
+  "version": "0.5.0",
+  "description": "마이크 녹음, 주파수 모니터링, 화자 구분 자막, 실시간 자막, 받아쓰기",
   "assembly": "FolderssVoice.dll",
   "type": "FolderssVoice.FolderssVoicePlugin",
   "hasSettings": true

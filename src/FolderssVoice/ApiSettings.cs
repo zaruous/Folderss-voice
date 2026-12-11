@@ -95,6 +95,7 @@ namespace FolderssVoice
         private PasswordBox _key;
         private CheckBox _allowed;
         private ComboBox _context;
+        private CheckBox _windowsDictation;
 
         public ApiSettingsPage(IPluginManager manager) { _m = manager; }
 
@@ -142,6 +143,19 @@ namespace FolderssVoice
             panel.Children.Add(Note("실시간 자막이 말 조각을 보낼 때 바로 앞에서 받아쓴 글 몇 개를 함께 보내 서버가 낱말을 이어 맞추게 합니다(최대 " + LiveCaptioner.MaxPromptChars + "자).\n"
                 + "대본처럼 이어지는 말에서는 나아질 수 있지만, 주제가 바뀌거나 앞 글이 틀렸으면 그쪽으로 끌려가 오히려 나빠질 수 있습니다. "
                 + "실시간 자막을 다시 켤 때부터 적용됩니다."));
+
+            var dictTitle = new TextBlock { Text = "받아쓰기 — Windows 음성 인식", FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 20, 0, 6) };
+            dictTitle.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
+            panel.Children.Add(dictTitle);
+            var dictText = new TextBlock { Text = "Windows 온라인 음성 인식으로 받아쓰기를 허용합니다", TextWrapping = TextWrapping.Wrap };
+            dictText.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
+            _windowsDictation = new CheckBox { IsChecked = _m.GetSetting(DictationView.KeyWindowsAllowed) == "true", Margin = new Thickness(0, 4, 0, 4), Content = dictText };
+            _windowsDictation.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
+            AutomationProperties.SetAutomationId(_windowsDictation, "WindowsDictationAllowed");
+            panel.Children.Add(_windowsDictation);
+            panel.Children.Add(Note("받아쓰기 탭의 'Windows 음성 인식' 엔진은 Windows가 마이크 소리를 Microsoft 온라인 음성 인식으로 보내 처리합니다(Win+H와 같은 방식). "
+                + "Windows 설정 > 개인 정보 > 음성의 '온라인 음성 인식'도 켜져 있어야 하고, Windows 설정 > 시간 및 언어 > 음성에 받아쓸 언어가 설치되어 있어야 합니다. "
+                + "허용해도 받아쓰기 탭에서 [시작]을 누를 때만 듣습니다."));
             return panel;
         }
 
@@ -158,6 +172,7 @@ namespace FolderssVoice
                 throw new InvalidOperationException("녹음기 외부 인식 서버: 전송을 허용하려면 서버 주소를 입력하세요.");
             s.Save(_m);
             _m.SetSetting(LiveCaptionPanel.KeyContextCaptions, Math.Max(0, _context.SelectedIndex).ToString(CultureInfo.InvariantCulture));
+            _m.SetSetting(DictationView.KeyWindowsAllowed, _windowsDictation.IsChecked == true ? "true" : "false");
         }
 
         private static TextBox Field(Panel host, string label, string value, string id, string hint)

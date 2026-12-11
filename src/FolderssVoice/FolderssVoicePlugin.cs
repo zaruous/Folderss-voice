@@ -16,10 +16,10 @@ namespace FolderssVoice
             manager.AddSettingsPage(new ApiSettingsPage(manager));     // 외부 인식 서버(기본 없음)
         }
 
-        /// <summary>실행할 때마다 새 화면. 창(또는 퍼스펙티브)마다 마이크·녹음 상태를 따로 가진다.</summary>
+        /// <summary>실행할 때마다 새 화면(음성 관리자 | 받아쓰기). 창(또는 퍼스펙티브)마다 마이크·녹음 상태를 따로 가진다.</summary>
         public FrameworkElement CreateView()
         {
-            return new RecorderView(_manager);
+            return new VoiceShell(_manager);
         }
     }
 }

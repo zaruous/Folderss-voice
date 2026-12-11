@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    받아쓰기(Windows 음성 인식) 작업 프로세스. 플러그인이 별도 프로세스로 띄워 표준 입출력으로 주고받는다.
+    Windows.Media.SpeechRecognition(WinRT)을 쓰려고 Windows 10 SDK 대상(net8.0-windows10.0.19041.0)으로 빌드한다 —
+    플러그인 본체 대상은 그대로 두어 Folderss에 영향이 없게 한다. 플러그인 zip의 dictation\ 폴더에 들어간다.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>disable</Nullable>
+    <RootNamespace>FolderssVoice.Dictation</RootNamespace>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\FolderssVoice\Core\DictationProtocol.cs" Link="Core\DictationProtocol.cs" />
+  </ItemGroup>
+
+</Project>

@@ -275,6 +275,48 @@ namespace FolderssVoice.UiTests
             }
         }
 
+        /// <summary>
+        /// 화면 틀: 음성 관리자로 열리고, 받아쓰기로 바꾸면 음성 관리자는 접힌다. 엔진을 하나도 허용하지 않았으면 [시작]이 꺼져 있다.
+        /// (Windows 음성 인식 작업 프로세스는 실행하지 않는다 — 허용하지 않았으므로 언어 확인도 하지 않음)
+        /// </summary>
+        [UiFact]
+        public async Task Shell_SwitchesToDictation_StartDisabledWithoutPermission()
+        {
+            var ui = UiThread.Instance;
+            var plugin = PluginUnderTest.Load(ui);
+            var m = plugin.Manager;
+            m.SetSetting("monitor", "false");
+            m.SetSetting("api.url", null);
+            m.SetSetting("api.allowed", null);
+            m.SetSetting("dictation.windowsAllowed", null);
+            var window = ui.Run(() => plugin.OpenView());
+            try
+            {
+                var dictTab = await ui.WaitFor(() => Ui.ById<RadioButton>(window, "ShellDictationTab"), Wait, "받아쓰기 탭");
+                ui.Run(() =>
+                {
+                    Assert.True(Ui.ById<RadioButton>(window, "ShellRecorderTab").IsChecked == true);
+                    Assert.True(Ui.ById<Button>(window, "RecordButton").IsVisible);
+                    Ui.ClickToggle(dictTab);
+                });
+                var start = await ui.WaitFor(() => Ui.ById<Button>(window, "DictationStart"), Wait, "받아쓰기 시작 버튼");
+                await ui.WaitUntil(() => start.IsVisible, Wait, "받아쓰기 화면 표시");
+                ui.Run(() =>
+                {
+                    Assert.False(Ui.ById<Button>(window, "RecordButton").IsVisible);
+                    Assert.False(start.IsEnabled);
+                    Assert.Contains("허용", Ui.ById<TextBlock>(window, "DictationStatus").Text);
+                    Assert.True(Ui.ById<TextBox>(window, "DictationText").AcceptsReturn);
+                });
+                _out.WriteLine("캡처: " + ui.Run(() => Ui.Snap(window, plugin.ShotFolder, "dictation")));
+                Assert.Empty(ui.TakeErrors());
+            }
+            finally
+            {
+                ui.Run(() => Ui.Close(window));
+            }
+        }
+
         private static void WriteWav(string path, int sampleRate, int dataBytes, int declared)
         {
             using (var w = new BinaryWriter(File.Create(path)))
