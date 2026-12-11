@@ -62,6 +62,10 @@ jobs:
         # 플러그인 프로젝트만 빌드한다. tests/*.UiTests(헤드리스 화면 시험)는 Windows 데스크톱이 있어야 돌아서 여기서 빌드·실행하지 않는다
         run: dotnet build "${{ steps.plugin.outputs.dir }}" -c Release --nologo
 
+      - name: 단위 시험
+        # 오디오 핵심(src/FolderssVoice/Core: FFT·WAV 쓰기·복구) — WPF·장치 없이 Linux에서 돈다
+        run: dotnet test tests/FolderssVoice.Tests -c Release --nologo
+
       - name: zip 찾기
         id: zip
         shell: bash

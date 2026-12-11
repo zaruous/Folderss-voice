@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    음성 인식·화자 분리 작업 프로세스. 플러그인이 별도 프로세스로 띄운다 — 네이티브 추론 라이브러리(onnxruntime)가
+    죽어도 Folderss는 영향받지 않고, 취소는 프로세스를 끝내면 된다. 플러그인 zip의 worker\ 폴더에 win-x64로 들어간다.
+    WPF를 쓰지 않아 Linux에서도 빌드·실행된다(시험용).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <RootNamespace>FolderssVoice.Worker</RootNamespace>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\FolderssVoice\Core\*.cs" Link="Core\%(Filename)%(Extension)" />
+    <PackageReference Include="org.k2fsa.sherpa.onnx" Version="2.0.3" />
+  </ItemGroup>
+
+</Project>
