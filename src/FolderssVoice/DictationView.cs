@@ -38,7 +38,7 @@ namespace FolderssVoice
         private bool _languagesLoaded, _loading;
 
         private ComboBox _engineCombo, _languageCombo;
-        private Button _startButton, _settingsButton;
+        private Button _startButton, _settingsButton, _voiceTypingButton;
         private TextBlock _status, _partial;
         private TextBox _text;
         private string _settingsUri;
@@ -95,6 +95,11 @@ namespace FolderssVoice
             _startButton = Id(new Button { Content = "● 받아쓰기 시작", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 8, 4) }, "DictationStart");
             _startButton.Click += (s, e) => { if (_engine == null) Start(); else Stop("받아쓰기를 멈췄습니다."); };
             top.Children.Add(_startButton);
+            _voiceTypingButton = Id(new Button { Content = "🎤 Win+H 음성 입력", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 12, 4),
+                ToolTip = "Windows 음성 입력(Win+H)을 글 칸 끝에서 켭니다. Windows 기능이라 음성이 Microsoft로 갑니다.\n" +
+                          "몇 초 조용하면 Windows가 끄므로 다시 누르세요. 이미 켜져 있을 때 누르면 꺼집니다." }, "DictationVoiceTyping");
+            _voiceTypingButton.Click += (s, e) => StartVoiceTyping();
+            top.Children.Add(_voiceTypingButton);
             top.Children.Add(Label("엔진"));
             _engineCombo = Id(new ComboBox { MinWidth = 200, Margin = new Thickness(6, 0, 10, 4), VerticalAlignment = VerticalAlignment.Center }, "DictationEngine");
             _engineCombo.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
@@ -356,6 +361,28 @@ namespace FolderssVoice
             _languageCombo.IsEnabled = !running && choice?.Key == EngineWindows;
             if (!running && choice?.Reason != null && (_status.Text.Length == 0 || _settingsUri == null))
                 SetStatus(choice.Reason, null);
+        }
+
+        /// <summary>
+        /// Win+H: 글 칸 끝에 커서를 두고 Windows 음성 입력을 켠다. 글은 Windows가 커서 자리에 직접 넣는다(자동 저장은 TextChanged로 그대로 됨).
+        /// 플러그인 엔진과 동시에 돌면 두 글이 섞이므로 엔진은 먼저 멈춘다.
+        /// </summary>
+        private void StartVoiceTyping()
+        {
+            Stop(null);
+            _text.Focus();
+            _text.CaretIndex = _text.Text.Length;
+            _text.ScrollToEnd();
+            // 포커스가 실제로 글 칸에 옮겨진 뒤 보낸다(버튼 클릭 처리 중에 보내면 버튼이 포커스를 갖고 있을 수 있음)
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+            {
+                bool sent;
+                try { sent = VoiceTyping.Toggle(); }
+                catch (Exception ex) { SetStatus("Win+H를 보내지 못했습니다: " + ex.Message, null); return; }
+                SetStatus(sent
+                    ? "Windows 음성 입력을 켰습니다. 조용하면 Windows가 끄므로 그때 다시 누르세요(글 칸에서 직접 Win+H를 눌러도 됩니다)."
+                    : "Win+H를 보내지 못했습니다(다른 프로그램이 키 입력을 막음). 글 칸을 누르고 직접 Win+H를 눌러 보세요.", null);
+            }));
         }
 
         /// <summary>확정된 글을 맨 끝에 이어 붙인다. 고치던 자리(커서)는 그대로 두고, 커서가 끝에 있었으면 따라 내려간다.</summary>
