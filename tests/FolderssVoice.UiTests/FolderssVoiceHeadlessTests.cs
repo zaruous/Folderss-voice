@@ -307,6 +307,8 @@ namespace FolderssVoice.UiTests
                     Assert.False(start.IsEnabled);
                     Assert.Contains("허용", Ui.ById<TextBlock>(window, "DictationStatus").Text);
                     Assert.True(Ui.ById<TextBox>(window, "DictationText").AcceptsReturn);
+                    // Win+H는 Windows 기능을 켜기만 하므로 플러그인 허용 설정과 무관하게 쓸 수 있다(누르지는 않음 — 실제 키가 나감)
+                    Assert.True(Ui.ById<Button>(window, "DictationVoiceTyping").IsEnabled);
                 });
                 _out.WriteLine("캡처: " + ui.Run(() => Ui.Snap(window, plugin.ShotFolder, "dictation")));
                 Assert.Empty(ui.TakeErrors());
