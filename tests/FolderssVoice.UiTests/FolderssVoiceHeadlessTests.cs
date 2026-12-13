@@ -42,11 +42,7 @@ namespace FolderssVoice.UiTests
                 await ui.WaitUntil(() => window.IsLoaded, Wait, "플러그인 창 표시");
                 _out.WriteLine("캡처: " + ui.Run(() => Ui.Snap(window, plugin.ShotFolder, "open-view")));
                 if (HeadlessEnvironment.Debugging)
-                {
-                    var settings = ui.Run(() => DebugSettingsWindow(plugin, window));    // Folderss 설정 창 대신: 녹음기 설정 탭 + [저장]
-                    await ui.WaitUntil(() => !Ui.Windows().Contains(window), TimeSpan.FromHours(8), "디버깅 창 닫힘");
-                    ui.Run(() => Ui.Close(settings));
-                }
+                    await ui.WaitUntil(() => !Ui.Windows().Contains(window), TimeSpan.FromHours(8), "디버깅 창 닫힘");   // 설정은 창 위 [⚙ 녹음기 설정]
                 Assert.Empty(ui.TakeErrors());
             }
             finally
@@ -205,44 +201,6 @@ namespace FolderssVoice.UiTests
                     Ui.Close(window);
                 });
             }
-        }
-
-        /// <summary>
-        /// 직접 써 볼 때(화면 모드): 녹음기 설정 탭을 녹음기 창 옆에 띄운다. [저장]은 Folderss 설정 창의 저장처럼 IPluginSettingsPage.Save를 부르고,
-        /// 녹음기 화면은 약 2초 안에 새 설정을 읽는다. 저장한 뒤 다시 열면 저장한 값으로 시작한다(Folderss처럼 매번 새 화면).
-        /// </summary>
-        private static Window DebugSettingsWindow(PluginUnderTest plugin, Window owner)
-        {
-            var page = plugin.Manager.SettingsPages[0];
-            var w = new Window { Width = 620, Height = Math.Max(600, owner.ActualHeight), Title = "녹음기 설정 (시험 호스트)", ShowActivated = false,
-                Left = owner.Left + owner.ActualWidth + 8, Top = owner.Top, WindowStartupLocation = WindowStartupLocation.Manual };
-            w.SetResourceReference(Control.BackgroundProperty, "PanelBackground");
-            var root = new DockPanel();
-            var bar = new DockPanel { Margin = new Thickness(16, 8, 16, 12) };
-            var save = new Button { Content = "저장", Padding = new Thickness(16, 3, 16, 3) };
-            var result = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), TextWrapping = TextWrapping.Wrap };
-            result.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryText");
-            save.Click += (o, e) =>
-            {
-                try
-                {
-                    page.Save();
-                    result.Text = "저장함 " + DateTime.Now.ToString("HH:mm:ss");
-                }
-                catch (Exception ex)
-                {
-                    result.Text = "저장 실패: " + ex.Message;
-                }
-            };
-            DockPanel.SetDock(save, Dock.Left);
-            bar.Children.Add(save);
-            bar.Children.Add(result);
-            DockPanel.SetDock(bar, Dock.Bottom);
-            root.Children.Add(bar);
-            root.Children.Add(new ScrollViewer { Content = page.CreateView(), VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-            w.Content = root;
-            w.Show();
-            return w;
         }
 
         /// <summary>녹음기 설정 탭을 시험 창에 띄운다(Folderss 설정 창 대신).</summary>

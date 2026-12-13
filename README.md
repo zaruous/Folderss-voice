@@ -79,7 +79,7 @@ $env:FOLDERSS_UI_INTERACTIVE=1; dotnet test tests/FolderssVoice.UiTests --filter
 Get-Content (Get-ChildItem $env:TEMP\folderss-uitest\FolderssVoice\run-*\plugin-data\logs\live-trace-*.log | sort LastWriteTime | select -Last 1) -Wait -Tail 30
 ```
 
-- 녹음기 창 옆에 **녹음기 설정 창**(Folderss 설정 창 대신, [저장] 버튼)이 함께 뜬다.
+- 녹음기 창 위에 시험 호스트 막대가 붙는다 — **[⚙ 녹음기 설정]**이 Folderss의 설정 > 녹음기 탭 대신 설정 창([저장]·[닫기])을 연다.
 - 이 모드에서는 모델 폴더가 Folderss 본체의 것(`%LOCALAPPDATA%\Folderss\plugin-data\zaruous.folderss-voice\models`)으로 이어진다(실행마다 다시 받지 않음).
 - **실시간 자막 추적 로그**: 디버거가 붙었거나 `FOLDERSS_VOICE_TRACE=1`이면(위 모드는 자동으로 켬) `<플러그인 데이터>\logs\live-trace-<시각>.log`에 남긴다 — Folderss 본체에서도 이 변수를 켜고 실행하면 같은 로그가 생긴다.
   | 분류 | 내용 |

@@ -212,7 +212,7 @@ namespace FolderssVoice.Worker
         /// </summary>
         internal sealed class Agc
         {
-            private const float Target = 0.5f, MaxGain = 10f;
+            private const float Target = 0.5f, MaxGain = 10f, SpeechPeak = 0.01f;
             private readonly int _rate;
             private float _env = 0.05f, _gain = 1f;
 
@@ -226,8 +226,10 @@ namespace FolderssVoice.Worker
                 foreach (var v in x)
                     peak = Math.Max(peak, Math.Abs(v));
                 float decay = (float)Math.Pow(10, -3.0 / 20 * x.Length / _rate);     // 초당 3dB씩 내려감
-                _env = peak > _env ? peak : Math.Max(peak, _env * decay);
-                _env = Math.Max(_env, 1e-4f);
+                // 말소리로 보이는 크기(-40dBFS 이상)일 때만 잰다. 조용할 때는 그대로 두어 잡음을 더 키우지 않는다
+                // (처음 구현은 조용할 때도 내려가 늘 최대로 키웠고, 잡음에서 "아"·"올랄라" 같은 글과 보정의 "(끝)"이 나왔다).
+                if (peak >= SpeechPeak)
+                    _env = peak > _env ? peak : Math.Max(peak, _env * decay);
                 float want = Math.Max(1f, Math.Min(MaxGain, Target / _env));
                 _gain = want < _gain ? want : _gain + (want - _gain) * 0.2f;
                 if (Math.Abs(_gain - 1f) < 0.01f)
@@ -323,21 +325,57 @@ namespace FolderssVoice.Worker
                             Trace("refine fail id=" + job.Id + " " + ex.Message);
                             continue;
                         }
-                        bool ok = Plausible(job.First, text);
+                        bool ok = Plausible(job.First, text, seconds);
                         Trace("refine id=" + job.Id + " audio=" + Sec(seconds) + " took=" + watch.ElapsedMilliseconds + "ms backlog=" + _jobs.Count
                             + " result=" + (ok ? "바꿈" : text == job.First ? "같음" : "버림") + " text=\"" + text + "\"");
                         if (ok)
-                            Emit(new DictationMessage { Type = DictationMessage.Revise, Id = job.Id, Text = text });
+                            Emit(new DictationMessage { Type = DictationMessage.Revise, Id = job.Id, Text = StripBrackets(text) });
                     }
             }
 
-            /// <summary>2단계 글로 바꿔도 되나: 비지 않고, 1단계와 다르고, 글자 수가 크게 다르지 않음(없는 말을 지어내거나 통째로 빠뜨린 경우를 거른다).</summary>
-            internal static bool Plausible(string first, string second)
+            /// <summary>
+            /// 2단계 글로 바꿔도 되나. 기준은 1단계 글이 아니라 소리 길이다 — 1단계가 말을 거의 못 알아들은 때일수록 2단계가 필요하다
+            /// (실제 마이크: 1단계 "자꾸" / 2단계 "소리를 자동으로 맞추게 고쳤고"를 예전 기준이 버렸다).
+            /// 버리는 것: 빈 글·1단계와 같은 글, 괄호로만 된 글("(끝)" 같은 소리 설명), Whisper가 무음·잡음에 흔히 지어내는 문구,
+            /// 소리 길이에 비해 글자가 너무 많음(초당 8자 + 4 초과 — 한국어 말은 초당 5~7음절), 1단계보다 크게 짧음(통째 누락).
+            /// </summary>
+            internal static bool Plausible(string first, string second, double seconds)
             {
-                int a = Letters(first), b = Letters(second);
+                string text = StripBrackets(second);
+                int a = Letters(first), b = Letters(text);
                 if (b == 0 || second == first)
                     return false;
-                return b <= a * 2 + 6 && b * 2 + 6 >= a;
+                if (Hallucinations.Contains(OnlyLetters(text)))
+                    return false;
+                return b <= seconds * 8 + 4 && b * 2 + 6 >= a;
+            }
+
+            private static readonly HashSet<string> Hallucinations = new HashSet<string>
+            {
+                "감사합니다", "고맙습니다", "시청해주셔서감사합니다", "시청해주셔서고맙습니다", "구독과좋아요부탁드립니다", "다음영상에서만나요", "끝"
+            };
+
+            /// <summary>괄호·대괄호 안(소리 설명)을 뺀다.</summary>
+            private static string StripBrackets(string s)
+            {
+                var sb = new System.Text.StringBuilder();
+                int depth = 0;
+                foreach (char c in s ?? "")
+                {
+                    if (c == '(' || c == '[' || c == '（') depth++;
+                    else if ((c == ')' || c == ']' || c == '）') && depth > 0) depth--;
+                    else if (depth == 0) sb.Append(c);
+                }
+                return sb.ToString().Trim();
+            }
+
+            private static string OnlyLetters(string s)
+            {
+                var sb = new System.Text.StringBuilder();
+                foreach (char c in s)
+                    if (char.IsLetterOrDigit(c))
+                        sb.Append(c);
+                return sb.ToString();
             }
 
             private static int Letters(string s)

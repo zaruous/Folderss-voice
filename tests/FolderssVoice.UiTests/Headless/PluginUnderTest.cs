@@ -114,6 +114,8 @@ namespace FolderssVoice.UiTests.Headless
             if (HeadlessEnvironment.Debugging)
             {
                 window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+                window.Content = null;      // 화면을 창에서 떼고 막대 아래에 다시 붙인다(요소는 부모 하나만 가질 수 있다)
+                window.Content = WithHostBar(window, view);
             }
             else
             {
@@ -128,6 +130,72 @@ namespace FolderssVoice.UiTests.Headless
             window.SetResourceReference(Window.FontFamilyProperty, "AppFontFamily");
             window.Show();
             return window;
+        }
+
+        /// <summary>
+        /// 직접 써 볼 때(화면 모드)만: 플러그인 화면 위에 시험 호스트 막대를 붙인다 — [⚙ 녹음기 설정]이 Folderss의 설정 > 녹음기 탭 대신
+        /// 설정 탭(<see cref="IPluginSettingsPage"/>)을 [저장] 버튼과 함께 연다. 자동 시험은 이 막대가 없다(플러그인 화면만).
+        /// </summary>
+        private FrameworkElement WithHostBar(Window owner, FrameworkElement view)
+        {
+            var root = new DockPanel();
+            var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 4, 6, 2) };
+            var settings = new Button { Content = "⚙ 녹음기 설정", Padding = new Thickness(10, 2, 10, 2), ToolTip = "Folderss의 설정 > 녹음기 탭 대신(시험 호스트)" };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(settings, "HostSettings");
+            settings.Click += (o, e) => ShowSettings(owner);
+            var note = new TextBlock { Text = "시험 호스트", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), FontSize = 11 };
+            note.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryText");
+            bar.Children.Add(settings);
+            bar.Children.Add(note);
+            DockPanel.SetDock(bar, Dock.Top);
+            root.Children.Add(bar);
+            root.Children.Add(view);
+            return root;
+        }
+
+        private Window _settings;
+
+        /// <summary>녹음기 설정 창을 연다(이미 열려 있으면 앞으로). 열 때마다 설정 탭 화면을 새로 만든다(Folderss와 같게 — 저장한 값으로 시작).</summary>
+        public void ShowSettings(Window owner)
+        {
+            if (_settings != null && _settings.IsLoaded)
+            {
+                _settings.Activate();
+                return;
+            }
+            var page = Manager.SettingsPages[0];
+            var w = new Window { Width = 620, Height = 720, Title = "녹음기 설정 (시험 호스트)", Owner = owner, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            w.SetResourceReference(Control.BackgroundProperty, "PanelBackground");
+            var root = new DockPanel();
+            var bar = new DockPanel { Margin = new Thickness(16, 8, 16, 12) };
+            var save = new Button { Content = "저장", Padding = new Thickness(16, 3, 16, 3) };
+            var close = new Button { Content = "닫기", Padding = new Thickness(16, 3, 16, 3), Margin = new Thickness(6, 0, 0, 0) };
+            var result = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), TextWrapping = TextWrapping.Wrap };
+            result.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryText");
+            save.Click += (o, e) =>
+            {
+                try
+                {
+                    page.Save();
+                    result.Text = "저장함 " + DateTime.Now.ToString("HH:mm:ss") + " — 녹음기 화면은 약 2초 안에 새 설정을 읽습니다.";
+                }
+                catch (Exception ex)
+                {
+                    result.Text = "저장 실패: " + ex.Message;
+                }
+            };
+            close.Click += (o, e) => w.Close();
+            DockPanel.SetDock(save, Dock.Left);
+            DockPanel.SetDock(close, Dock.Left);
+            bar.Children.Add(save);
+            bar.Children.Add(close);
+            bar.Children.Add(result);
+            DockPanel.SetDock(bar, Dock.Bottom);
+            root.Children.Add(bar);
+            root.Children.Add(new ScrollViewer { Content = page.CreateView(), VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            w.Content = root;
+            _settings = w;
+            w.Show();
         }
 
         /// <summary>테마를 바꾼다(색 사전 + 플러그인이 GetAppSettings로 읽는 "theme"). UI 스레드에서 부른다. 이름은 <see cref="UiThread.Themes"/>.</summary>

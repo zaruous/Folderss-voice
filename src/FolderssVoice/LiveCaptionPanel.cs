@@ -411,7 +411,8 @@ namespace FolderssVoice
         {
             if (!_byRecording.TryGetValue(caption.RecordingPath, out var list))
                 _byRecording[caption.RecordingPath] = list = new List<LiveCaption>();
-            list.Add(caption);
+            if (!list.Contains(caption))
+                list.Add(caption);      // 보정(revise)으로 다시 쓸 때는 같은 줄 — 두 번 넣으면 .live.txt에 줄이 겹친다
             string path = caption.RecordingPath + LiveSuffix;
             try
             {
