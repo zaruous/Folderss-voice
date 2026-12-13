@@ -189,7 +189,7 @@ namespace FolderssVoice
         public void RefreshAvailability()
         {
             _engine = LiveCaptionSettings.Engine(_m);
-            _reason = LiveCaptionSettings.Reason(_m, _engine, out bool needsModel);
+            _reason = LiveCaptionSettings.Reason(_m, _engine, out bool keepSwitch);
             _syncing = true;
             try
             {
@@ -198,7 +198,7 @@ namespace FolderssVoice
                 if (_reason != null && (_toggle.IsChecked == true || Setting(KeyLiveCaption) == "true"))
                 {
                     _toggle.IsChecked = false;
-                    if (!needsModel)
+                    if (!keepSwitch)
                         SaveSetting(KeyLiveCaption, "false");
                 }
                 else if (_reason == null && _toggle.IsChecked != true && Setting(KeyLiveCaption) == "true")
@@ -219,7 +219,12 @@ namespace FolderssVoice
             UpdateState();
         }
 
-        private string Signature() { return _engine + "|" + (_engine == EngineLocal ? LiveCaptionSettings.RefineToUse(_m)?.Key ?? "none" : ""); }
+        /// <summary>지금 설정으로 돌릴 엔진+보정+콘텐츠 언어 — 설정에서 하나라도 바뀌면 켜져 있는 자막을 다시 시작한다(Windows 엔진은 자기 언어 설정을 쓴다).</summary>
+        private string Signature()
+        {
+            return _engine + "|" + (_engine == EngineLocal ? LiveCaptionSettings.RefineToUse(_m)?.Key ?? "none" : "")
+                + "|" + (_engine == LiveCaptionSettings.EngineWindows ? "" : LiveCaptionSettings.Language(_m));
+        }
 
         private string Refining()
         {
@@ -293,7 +298,7 @@ namespace FolderssVoice
                         var api = LiveCaptionSettings.Server(_m);
                         if (!api.Usable)
                             return;
-                        live = new ServerLiveEngine(sampleRate, SharedHttp.Requests, api.Endpoint, api.Model, api.ApiKey, ContextCaptions(_m));
+                        live = new ServerLiveEngine(sampleRate, SharedHttp.Requests, api.Endpoint, api.Model, api.ApiKey, ContextCaptions(_m), LiveCaptionSettings.Language(_m));
                         break;
                     default:
                         live = new WindowsLiveEngine(_m.PluginDirectory, Setting(KeyWindowsLanguage));

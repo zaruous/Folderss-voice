@@ -24,7 +24,7 @@ namespace FolderssVoice
     /// </summary>
     internal sealed class TranscriptPanel : Grid
     {
-        private const string KeyAsr = "asrModel", KeySpeakers = "speakerCount";
+        private const string KeyAsr = "asrModel", KeySpeakers = DiarizationSettings.SpeakerCountKey;     // 화자 수는 설정 > 녹음기 > [화자 분리]와 같은 키
         private static readonly FontFamily Mono = new FontFamily("Cascadia Mono, Consolas, Courier New");
 
         private readonly IPluginManager _m;
@@ -101,10 +101,9 @@ namespace FolderssVoice
             _countCombo = UiKit.Id(new ComboBox { Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = "말한 사람 수. 알면 정해 주는 쪽이 정확합니다." }, "SpeakerCountCombo");
             _countCombo.Items.Add("화자 수 자동");
-            for (int n = 1; n <= 8; n++)
+            for (int n = 1; n <= DiarizationSettings.MaxSpeakers; n++)
                 _countCombo.Items.Add(n + "명");
-            int saved;
-            _countCombo.SelectedIndex = int.TryParse(Setting(KeySpeakers), out saved) && saved >= 0 && saved <= 8 ? saved : 0;
+            _countCombo.SelectedIndex = DiarizationSettings.SpeakerCount(Setting);
             _countCombo.SelectionChanged += (s, e) => Save(KeySpeakers, _countCombo.SelectedIndex.ToString());
             _makeButton = UiKit.Id(UiKit.SmallButton("자막 만들기", "화자를 나누고 받아씁니다(이 PC에서 처리)"), "MakeTranscriptButton");
             _makeButton.Click += (s, e) => OnMake();
@@ -518,19 +517,27 @@ namespace FolderssVoice
             var file = _file;
             RefreshAsrChoices();        // 설정이 바뀌었으면(허용 해제·주소 변경) 지금 값으로
             var asr = (AsrModel)_asrCombo.SelectedItem;
+            string language = LiveCaptionSettings.Language(_m);
+            if (asr.Kind == ModelCatalog.KoreanStreamingAsr.Kind && !ContentLanguage.IsKorean(language))
+            {
+                ShowPrompt(_makePrompt, "'" + asr.DisplayName + "'은 한국어 전용이라 콘텐츠 언어 '" + ContentLanguage.Label(language) + "'로는 자막을 만들 수 없습니다. "
+                    + "Whisper·SenseVoice 모델이나 서버를 고르거나, 설정 > 녹음기 > 언어를 한국어로 두세요.",
+                    ("확인", "LanguageMismatchOk", () => { }));
+                return;
+            }
             Action start = () =>
             {
                 var missing = ModelCatalog.Missing(ModelFolder, ModelCatalog.Required(asr));
                 if (missing.Count == 0)
                 {
-                    Run(file, asr, new List<ModelFile>());
+                    Run(file, asr, language, new List<ModelFile>());
                     return;
                 }
                 // 내려받기는 사용자가 여기서 [받기]를 누를 때만 한다
                 long mb = Math.Max(1, missing.Sum(f => f.Size) / 1048576);
                 ShowPrompt(_makePrompt, "모델 파일 " + missing.Count + "개(" + mb + "MB)가 필요합니다. " + ModelCatalog.Host + "에서 받아 이 PC에 저장합니다. 녹음은 전송하지 않습니다.\n"
                     + "인터넷을 쓸 수 없으면 [모델 폴더 열기]에 직접 넣으세요: " + string.Join(", ", missing.Select(f => f.Name)),
-                    ("받기", "ModelDownloadButton", () => Run(file, asr, missing)),
+                    ("받기", "ModelDownloadButton", () => Run(file, asr, language, missing)),
                     ("모델 폴더 열기", "ModelFolderButton", OpenModelFolder),
                     ("취소", null, () => { }));
             };
@@ -542,7 +549,7 @@ namespace FolderssVoice
                 start();
         }
 
-        private async void Run(RecordingInfo file, AsrModel asr, List<ModelFile> download)
+        private async void Run(RecordingInfo file, AsrModel asr, string language, List<ModelFile> download)
         {
             bool made = false;
             string temp = Path.Combine(Path.GetTempPath(), "folderss-voice-" + Guid.NewGuid().ToString("N") + ".json");
@@ -565,7 +572,7 @@ namespace FolderssVoice
                 }
                 string sending = asr.IsApi ? " → " + ApiEndpoint.HostOf(asr.ApiUrl) : "";
                 ShowProgress("준비 중", 0);
-                await TranscribeJob.RunAsync(TranscribeJob.WorkerPath(_m.PluginDirectory), file.Path, temp, ModelFolder, asr, _countCombo.SelectedIndex,
+                await TranscribeJob.RunAsync(TranscribeJob.WorkerPath(_m.PluginDirectory), file.Path, temp, ModelFolder, asr, _countCombo.SelectedIndex, DiarizationSettings.Threshold(Setting), language,
                     (stage, v) => ShowProgress(stage == "diarize" ? "화자 나누는 중" : stage == "recognize" ? "받아쓰는 중" + sending : "녹음 읽는 중",
                         stage == "diarize" ? 0.05 + v * 0.35 : stage == "recognize" ? 0.4 + v * 0.6 : v * 0.05), token);
                 var result = Transcript.Load(temp);
@@ -625,6 +632,19 @@ namespace FolderssVoice
             _makeButton.IsEnabled = !busy && _file != null;
             _asrCombo.IsEnabled = !busy;
             _countCombo.IsEnabled = !busy;
+        }
+
+        /// <summary>
+        /// 설정을 다시 읽어 화자 수 콤보를 맞춘다(녹음기 화면이 약 2초마다 부른다) — 설정 > 녹음기 > [화자 분리]에서 기본 화자 수를 저장하면
+        /// 이 콤보도 따라간다. 자막을 만드는 중에는 건드리지 않는다.
+        /// </summary>
+        public void RefreshSettings()
+        {
+            if (Busy)
+                return;
+            int saved = DiarizationSettings.SpeakerCount(Setting);
+            if (_countCombo.SelectedIndex != saved)
+                _countCombo.SelectedIndex = saved;
         }
 
         /// <summary>화면이 닫힐 때: 돌고 있는 작업을 멈춘다.</summary>

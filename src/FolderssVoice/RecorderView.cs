@@ -40,7 +40,7 @@ namespace FolderssVoice
         private volatile bool _vizActive;
         private volatile float _gain = 1f;
         private SpectrumAnalyzer _analyzer;                    // 캡처 스레드 전용(장치를 열 때 새로 만든다)
-        private readonly ConcurrentQueue<float[]> _frames = new ConcurrentQueue<float[]>();
+        private readonly ConcurrentQueue<(float[] Frame, float PeakDb, float RmsDb)> _frames = new ConcurrentQueue<(float[] Frame, float PeakDb, float RmsDb)>();
         private readonly object _levelLock = new object();
         private float _peakAcc;
         private bool _clipAcc;
@@ -611,8 +611,9 @@ namespace FolderssVoice
             var analyzer = _analyzer;
             analyzer?.Add(samples, count, frame =>
             {
+                var level = _viz.TakeLevel();
                 if (_frames.Count < 256)
-                    _frames.Enqueue(frame);
+                    _frames.Enqueue((frame, level.PeakDb, level.RmsDb));
             });
         }
 
@@ -824,6 +825,7 @@ namespace FolderssVoice
         private void OnSlowTick()
         {
             _livePanel.RefreshAvailability();
+            _transcriptPanel?.RefreshSettings();     // 설정 > [화자 분리]에서 바꾼 기본 화자 수
             UpdateCaptionTabs();
         }
 
@@ -925,13 +927,12 @@ namespace FolderssVoice
 
         private void UpdateViz()
         {
-            float[] frame;
             bool any = false;
-            while (_frames.TryDequeue(out frame))
+            while (_frames.TryDequeue(out var item))
             {
                 any = true;
-                _viz.AddFrame(frame);
-                _health.Add(frame);
+                _viz.AddFrame(item.Frame, item.PeakDb, item.RmsDb);
+                _health.Add(item.Frame);
             }
             _viz.Present(any);
             if (++_healthTicks % 15 == 0)

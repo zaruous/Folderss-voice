@@ -264,7 +264,7 @@ namespace FolderssVoice.UiTests
         }
 
         /// <summary>
-        /// 설정은 [실시간 자막] / [외부 서버] / [설치] 탭. 예전 한 서버 설정(api.url)은 목록의 첫 서버로 보이고, [추가]로 두 번째 서버를 넣어
+        /// 설정은 [언어] / [실시간 자막] / [외부 서버] / [설치] 탭. 예전 한 서버 설정(api.url)은 목록의 첫 서버로 보이고, [추가]로 두 번째 서버를 넣어
         /// 실시간 자막 엔진에서 고르고 저장하면 목록(api.servers)과 고른 서버(liveCaption.server)가 저장되고 예전 키는 지워진다.
         /// 주소 없는 서버를 허용하면 저장이 실패한다. 실제로 보내지는 않는다.
         /// </summary>
@@ -285,9 +285,10 @@ namespace FolderssVoice.UiTests
             {
                 window = ui.Run(() => SettingsWindow(plugin));
                 await ui.WaitUntil(() => window.IsLoaded, Wait, "설정 탭 표시");
+                await ShowTab(ui, window, "SettingsTabLive", "LiveCaptionEngine");
                 ui.Run(() =>
                 {
-                    // 기본은 실시간 자막 탭. 엔진에 예전 서버가 '서버: 사내 A'로
+                    // 실시간 자막 탭(첫 탭은 [언어]). 엔진에 예전 서버가 '서버: 사내 A'로
                     Assert.True(Ui.ById<ComboBox>(window, "LiveCaptionEngine").IsVisible);
                     Assert.False(Ui.ById<ListBox>(window, "ApiServerList").IsVisible);
                     var engine = Ui.ById<ComboBox>(window, "LiveCaptionEngine");
@@ -401,7 +402,7 @@ namespace FolderssVoice.UiTests
 
                 // 화자 나누기(4번째 줄) 파일을 넣고 [새로 고침] → 설치됨
                 Directory.CreateDirectory(models);
-                foreach (var f in new[] { ("segmentation.onnx", 5992913L), ("speaker-campplus.onnx", 28281165L) })
+                foreach (var f in new[] { ("segmentation.onnx", 5992913L), ("speaker-eres2netv2.onnx", 71441527L) })
                     using (var fs = File.Create(Path.Combine(models, f.Item1)))
                         fs.SetLength(f.Item2);
                 ui.Run(() => Ui.Click(Ui.ById<Button>(window, "InstallRefresh")));
@@ -412,8 +413,171 @@ namespace FolderssVoice.UiTests
             finally
             {
                 ui.Run(() => Ui.Close(window));
-                foreach (var f in new[] { "segmentation.onnx", "speaker-campplus.onnx" })
+                foreach (var f in new[] { "segmentation.onnx", "speaker-eres2netv2.onnx" })
                     File.Delete(Path.Combine(models, f));
+            }
+        }
+
+        /// <summary>
+        /// [화자 분리] 탭: [설치] 바로 앞에 있고 기본은 화자 수 자동 + 문턱값 0.60(기본). 민감도를 오른쪽으로 옮겨 저장하면
+        /// diarization.threshold가 작아지고(더 많이 나눔), 화자 수를 2명으로 저장하면 민감도가 흐려지고 열어 둔 녹음기의 [자막 만들기] 탭 콤보도 2명이 된다.
+        /// [기본값으로]는 자동일 때 문턱값을 0.60으로 되돌린다.
+        /// </summary>
+        [UiFact]
+        public async Task Settings_SpeakersTab_SavesThreshold_AndSpeakerCountFollowsMakeTab()
+        {
+            var ui = UiThread.Instance;
+            var plugin = PluginUnderTest.Load(ui);
+            var m = plugin.Manager;
+            m.SetSetting("monitor", "false");
+            m.SetSetting("speakerCount", null);
+            m.SetSetting("diarization.threshold", null);
+            Window recorder = null, window = null;
+            try
+            {
+                recorder = ui.Run(() => plugin.OpenView());
+                await ui.WaitUntil(() => recorder.IsLoaded, Wait, "녹음기 창 표시");
+                ui.Run(() => Ui.ById<RadioButton>(recorder, "CaptionTabMake").IsChecked = true);
+                await ui.WaitUntil(() => Ui.ById<ComboBox>(recorder, "SpeakerCountCombo").IsVisible, Wait, "[자막 만들기] 탭 표시");
+                ui.Run(() => Assert.Equal(0, Ui.ById<ComboBox>(recorder, "SpeakerCountCombo").SelectedIndex));
+
+                window = ui.Run(() => SettingsWindow(plugin));
+                await ui.WaitUntil(() => window.IsLoaded, Wait, "설정 탭 표시");
+                ui.Run(() =>
+                {
+                    var tabs = Ui.ById<TabControl>(window, "SettingsTabs");
+                    var ids = tabs.Items.Cast<TabItem>().Select(t => System.Windows.Automation.AutomationProperties.GetAutomationId(t)).ToList();
+                    Assert.Equal(ids.IndexOf("SettingsTabInstall") - 1, ids.IndexOf("SettingsTabSpeakers"));
+                    Assert.Equal("화자 분리", Ui.ById<TabItem>(window, "SettingsTabSpeakers").Header);
+                });
+                await ShowTab(ui, window, "SettingsTabSpeakers", "DiarizationSensitivity");
+                ui.Run(() =>
+                {
+                    Assert.Equal("자동", Ui.ById<ComboBox>(window, "DiarizationSpeakerCount").SelectedItem.ToString());
+                    Assert.Equal("문턱값 0.60 (기본)", Ui.ById<TextBlock>(window, "DiarizationThresholdText").Text);
+                    Assert.True(Ui.ById<Slider>(window, "DiarizationSensitivity").IsEnabled);
+                    Assert.False(Ui.ById<Button>(window, "DiarizationThresholdReset").IsEnabled);
+                    Assert.Matches("^(✓ 설치됨|설치 안 됨)", Ui.ById<TextBlock>(window, "DiarizationModelState").Text);
+                    // 오른쪽으로 두 칸(0.10) → 문턱값 0.50
+                    var slider = Ui.ById<Slider>(window, "DiarizationSensitivity");
+                    slider.Value = slider.Value + 0.10;
+                });
+                await ui.WaitUntil(() => Ui.ById<TextBlock>(window, "DiarizationThresholdText").Text == "문턱값 0.50", Wait, "문턱값 0.50");
+                ui.Run(() =>
+                {
+                    Assert.True(Ui.ById<Button>(window, "DiarizationThresholdReset").IsEnabled);
+                    _out.WriteLine("캡처: " + Ui.Snap(window, plugin.ShotFolder, "settings-speakers"));
+                    plugin.Manager.SettingsPages[0].Save();
+                });
+                Assert.Equal("0.50", m.GetSetting("diarization.threshold"));
+                Assert.Null(m.GetSetting("speakerCount"));     // 화자 수는 이 탭에서 바꿨을 때만 쓴다
+
+                // 화자 수 2명 → 민감도 흐림, 저장하면 녹음기의 [자막 만들기] 콤보도 2명
+                ui.Run(() => Ui.Choose(Ui.ById<ComboBox>(window, "DiarizationSpeakerCount"), "2명"));
+                await ui.WaitUntil(() => !Ui.ById<Slider>(window, "DiarizationSensitivity").IsEnabled, Wait, "민감도 흐림");
+                ui.Run(() =>
+                {
+                    Assert.Contains("2명", Ui.ById<TextBlock>(window, "DiarizationSensitivityNote").Text);
+                    Assert.False(Ui.ById<Button>(window, "DiarizationThresholdReset").IsEnabled);
+                    plugin.Manager.SettingsPages[0].Save();
+                });
+                Assert.Equal("2", m.GetSetting("speakerCount"));
+                Assert.Equal("0.50", m.GetSetting("diarization.threshold"));
+                await ui.WaitUntil(() => Ui.ById<ComboBox>(recorder, "SpeakerCountCombo").SelectedIndex == 2, Wait, "[자막 만들기] 화자 수 2명");
+
+                // 다시 자동 → [기본값으로]가 0.60으로 되돌린다
+                ui.Run(() => Ui.Choose(Ui.ById<ComboBox>(window, "DiarizationSpeakerCount"), "자동"));
+                await ui.WaitUntil(() => Ui.ById<Button>(window, "DiarizationThresholdReset").IsEnabled, Wait, "민감도 다시 켜짐");
+                ui.Run(() => Ui.Click(Ui.ById<Button>(window, "DiarizationThresholdReset")));
+                await ui.WaitUntil(() => Ui.ById<TextBlock>(window, "DiarizationThresholdText").Text == "문턱값 0.60 (기본)", Wait, "기본값으로");
+                ui.Run(() => plugin.Manager.SettingsPages[0].Save());
+                Assert.Equal("0.60", m.GetSetting("diarization.threshold"));
+                Assert.Equal("0", m.GetSetting("speakerCount"));
+                Assert.Empty(ui.TakeErrors());
+            }
+            finally
+            {
+                ui.Run(() => Ui.Close(window, recorder));
+                // Save()는 탭 전부를 저장한다 — 빈 서버 목록(api.servers=[])이 남으면 예전 api.url을 쓰는 다른 시험이 깨지므로 모두 지운다
+                foreach (var k in new[] { "monitor", "speakerCount", "diarization.threshold", "api.servers", "liveCaption.server", "liveCaption.contextCaptions",
+                    "dictation.windowsAllowed", "liveCaption.engine", "liveCaption.refine", "content.language" })
+                    m.SetSetting(k, null);
+            }
+        }
+
+        /// <summary>설정 탭 하나를 고르고 그 안의 요소(<paramref name="visibleId"/>)가 보일 때까지 기다린다(첫 탭은 [언어]).</summary>
+        private static async Task ShowTab(UiThread ui, Window window, string tabId, string visibleId)
+        {
+            ui.Run(() => Ui.ById<TabItem>(window, tabId).IsSelected = true);
+            await ui.WaitUntil(() => Ui.ById<FrameworkElement>(window, visibleId)?.IsVisible == true, Wait, tabId + " 표시");
+        }
+
+        /// <summary>
+        /// [언어] 탭: 설정을 열면 첫 탭이고 기본은 한국어. 영어로 바꿔 저장하면 content.language=en, 엔진이 이 PC면
+        /// [언어] 탭 경고·실시간 자막 탭 모델 상태·음성 관리자 스위치 툴팁에 한국어 전용 안내가 나온다(저장해 둔 켜짐은 지우지 않음).
+        /// </summary>
+        [UiFact]
+        public async Task Settings_LanguageTab_FirstAndDefaultKorean_EnglishBlocksLocalEngine()
+        {
+            var ui = UiThread.Instance;
+            var plugin = PluginUnderTest.Load(ui);
+            var m = plugin.Manager;
+            m.SetSetting("monitor", "false");
+            m.SetSetting("content.language", null);
+            m.SetSetting("liveCaption.engine", null);       // 기본 엔진: 이 PC
+            m.SetSetting("liveCaption", "true");
+            Window window = null;
+            try
+            {
+                window = ui.Run(() => SettingsWindow(plugin));
+                await ui.WaitUntil(() => window.IsLoaded && Ui.ById<ComboBox>(window, "ContentLanguageCombo")?.IsVisible == true, Wait, "언어 탭 표시");
+                ui.Run(() =>
+                {
+                    var tabs = Ui.ById<TabControl>(window, "SettingsTabs");
+                    var first = (TabItem)tabs.Items[0];
+                    Assert.Equal("SettingsTabLanguage", System.Windows.Automation.AutomationProperties.GetAutomationId(first));
+                    Assert.Equal("언어", first.Header);
+                    Assert.True(first.IsSelected);
+                    var combo = Ui.ById<ComboBox>(window, "ContentLanguageCombo");
+                    Assert.Equal("한국어 (기본)", combo.SelectedItem.ToString());
+                    Assert.Equal(new[] { "한국어 (기본)", "영어", "일본어", "중국어", "자동 감지" }, combo.Items.Cast<object>().Select(x => x.ToString()));
+                    Assert.False(Ui.ById<TextBlock>(window, "ContentLanguageWarning").IsVisible);
+                    Ui.Choose(combo, "영어");
+                });
+                await ui.WaitUntil(() => Ui.ById<TextBlock>(window, "ContentLanguageWarning").IsVisible, Wait, "한국어 전용 경고");
+                ui.Run(() =>
+                {
+                    Assert.Contains("한국어 전용", Ui.ById<TextBlock>(window, "ContentLanguageWarning").Text);
+                    Assert.Contains("한국어 전용", Ui.ById<TextBlock>(window, "LiveCaptionModelState").Text);
+                    _out.WriteLine("캡처: " + Ui.Snap(window, plugin.ShotFolder, "settings-language"));
+                    plugin.Manager.SettingsPages[0].Save();
+                });
+                Assert.Equal("en", m.GetSetting("content.language"));
+                ui.Run(() => Ui.Close(window));
+
+                // 음성 관리자: 이 PC 엔진은 영어를 받아쓸 수 없다 → 스위치 비활성, 툴팁에 안내, 저장해 둔 켜짐은 남김
+                window = ui.Run(() => plugin.OpenView());
+                var toggle = await ui.WaitFor(() => Ui.ById<CheckBox>(window, "LiveCaptionToggle"), Wait, "실시간 자막 스위치");
+                ui.Run(() =>
+                {
+                    Assert.False(toggle.IsEnabled);
+                    Assert.Contains("한국어 전용", toggle.ToolTip as string);
+                    Assert.Contains("언어", toggle.ToolTip as string);
+                });
+                Assert.Equal("true", m.GetSetting("liveCaption"));
+                ui.Run(() => Ui.Close(window));
+
+                // 다시 열면 영어가 골라져 있다
+                window = ui.Run(() => SettingsWindow(plugin));
+                await ui.WaitUntil(() => window.IsLoaded && Ui.ById<ComboBox>(window, "ContentLanguageCombo")?.IsVisible == true, Wait, "언어 탭 다시 표시");
+                ui.Run(() => Assert.Equal("영어", Ui.ById<ComboBox>(window, "ContentLanguageCombo").SelectedItem.ToString()));
+                Assert.Empty(ui.TakeErrors());
+            }
+            finally
+            {
+                ui.Run(() => Ui.Close(window));
+                foreach (var k in new[] { "content.language", "liveCaption.engine", "liveCaption" })
+                    m.SetSetting(k, null);
             }
         }
 
@@ -626,6 +790,7 @@ namespace FolderssVoice.UiTests
 
                 window = ui.Run(() => SettingsWindow(plugin));
                 await ui.WaitUntil(() => window.IsLoaded, Wait, "설정 탭 표시");
+                await ShowTab(ui, window, "SettingsTabLive", "LiveCaptionEngine");
                 ui.Run(() =>
                 {
                     var engine = Ui.ById<ComboBox>(window, "LiveCaptionEngine");
@@ -660,6 +825,7 @@ namespace FolderssVoice.UiTests
                 // 설정 탭: 스트리밍 모델은 있고 보정(Whisper) 모델만 없음 → [모델 받기]가 Whisper 파일을 안내. 보정 없음을 고르면 준비됨
                 window = ui.Run(() => SettingsWindow(plugin));
                 await ui.WaitUntil(() => window.IsLoaded, Wait, "설정 탭 표시");
+                await ShowTab(ui, window, "SettingsTabLive", "LiveCaptionEngine");
                 ui.Run(() =>
                 {
                     var state = Ui.ById<TextBlock>(window, "LiveCaptionModelState");

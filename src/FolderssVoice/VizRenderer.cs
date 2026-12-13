@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -10,13 +11,15 @@ using FolderssVoice.Core;
 namespace FolderssVoice
 {
     /// <summary>
-    /// 녹음기 시각화 그리기: 한 비트맵(늘려서 그림)에 왼쪽 위 스펙트로그램(0 ~ SGW), 오른쪽 위 지금 스펙트럼(SPX ~ BW), 아래 파형(WY ~ BH).
+    /// 녹음기 시각화 그리기: 한 비트맵(늘려서 그림)에 왼쪽 위 스펙트로그램(0 ~ SGW), 오른쪽 위 지금 스펙트럼(SPX ~ BW),
+    /// 아래(WY ~ BH) 왼쪽은 소리 크기 줄(dB, 스펙트로그램과 같은 시간축 — FFT 프레임마다 한 칸), 오른쪽은 지금 파형(최근 0.5초, dB로 눌러 그림).
+    /// 예전 파형은 크기를 그대로(선형) 그려 말소리(-30dB ≈ 0.03)가 1px 남짓이라 거의 안 보였다.
     /// 위 둘은 로그 주파수 행(SH)을 같이 쓴다. 예전에는 <c>RecorderView</c> 안에 있었다(agy 코드 구조 리뷰 — 책임 분리).
     /// <see cref="PushSamples"/>만 캡처 스레드에서 부르고, 나머지는 UI 스레드.
     /// </summary>
     internal sealed class VizRenderer
     {
-        public const int BW = 560, BH = 240, SGW = 420, SPX = 426, SH = 176, WY = 184;
+        public const int BW = 560, BH = 270, SGW = 420, SPX = 426, SH = 176, WY = 184;     // 아래 소리 크기 줄 86px(예전 파형 56px)
         private const double FMin = 50;
         private const double DbFloor = -100, DbRange = 80;     // 색 범위: -100 ~ -20 dBFS
         private const int WaveRing = 24000;
@@ -30,6 +33,11 @@ namespace FolderssVoice
         private readonly object _waveLock = new object();
         private readonly float[] _wave = new float[WaveRing];
         private int _wavePos;
+        // 소리 크기 줄: 캡처 스레드가 모은 최대·제곱합(_waveLock) → FFT 프레임마다 TakeLevel로 한 칸
+        private float _accPeak; private double _accSq; private int _accN;
+        private float _lastPeakDb = LevelFloorDb, _lastRmsDb = LevelFloorDb;
+        private readonly float[] _peakHist = new float[SGW], _rmsHist = new float[SGW];
+        private const float LevelFloorDb = -60;     // 소리 크기 줄 아래 끝(이보다 작으면 0)
         private double _fMax = 8000;
         private int[] _rowLo, _rowHi;
         private float[] _lastFrame;
@@ -50,11 +58,57 @@ namespace FolderssVoice
             {
                 for (int i = 0; i < count; i++)
                 {
+                    float a = Math.Abs(samples[i]);
+                    if (a > _accPeak) _accPeak = a;
+                    _accSq += (double)samples[i] * samples[i];
+                    _accN++;
                     _wave[_wavePos] = samples[i];
                     if (++_wavePos == WaveRing)
                         _wavePos = 0;
                 }
             }
+        }
+
+        /// <summary>
+        /// 캡처 스레드(분석기 프레임 콜백): 지난 프레임 뒤로 들어온 소리의 최대·RMS(dBFS). 한 블록에서 프레임이 여럿 나오면
+        /// 첫 프레임이 블록 전체 값을 받고 나머지는 같은 값을 이어 받는다(블록은 약 10ms라 눈에 띄지 않음).
+        /// </summary>
+        public (float PeakDb, float RmsDb) TakeLevel()
+        {
+            lock (_waveLock)
+            {
+                if (_accN > 0)
+                {
+                    _lastPeakDb = ToDb(_accPeak);
+                    _lastRmsDb = ToDb((float)Math.Sqrt(_accSq / _accN));
+                    _accPeak = 0; _accSq = 0; _accN = 0;
+                }
+                return (_lastPeakDb, _lastRmsDb);
+            }
+        }
+
+        /// <summary>배경 소리 크기: 10초 RMS 중 하위 10%(소리가 들어온 칸만). 들어온 칸이 적으면 아래 끝.</summary>
+        private float NoiseFloorDb()
+        {
+            var vals = new List<float>(SGW);
+            foreach (float v in _rmsHist)
+                if (v > LevelFloorDb)
+                    vals.Add(v);
+            if (vals.Count < 20)
+                return LevelFloorDb;
+            vals.Sort();
+            return vals[vals.Count / 10];
+        }
+
+        private static float ToDb(float amplitude)
+        {
+            return amplitude <= 1e-6f ? -120 : (float)(20 * Math.Log10(amplitude));
+        }
+
+        /// <summary>dBFS → 0 ~ 1 (LevelFloorDb 아래는 0).</summary>
+        private static float DbFrac(float db)
+        {
+            return Math.Max(0, Math.Min(1, (db - LevelFloorDb) / -LevelFloorDb));
         }
 
         /// <summary>화면 갱신: 지금 스펙트럼(<paramref name="fresh"/> = 이번에 새 프레임이 있었음)과 파형을 그리고 비트맵에 올린다.</summary>
@@ -98,9 +152,13 @@ namespace FolderssVoice
         }
 
         /// <summary>새 FFT 프레임: 스펙트로그램을 한 칸 밀고 오른쪽 끝에 그린다.</summary>
-        public void AddFrame(float[] frame)
+        public void AddFrame(float[] frame, float peakDb = LevelFloorDb, float rmsDb = LevelFloorDb)
         {
             _lastFrame = frame;
+            Array.Copy(_peakHist, 1, _peakHist, 0, SGW - 1);
+            Array.Copy(_rmsHist, 1, _rmsHist, 0, SGW - 1);
+            _peakHist[SGW - 1] = peakDb;
+            _rmsHist[SGW - 1] = rmsDb;
             if (_rowLo == null)
                 return;
             for (int y = 0; y < SH; y++)
@@ -145,11 +203,38 @@ namespace FolderssVoice
             for (int i = WY * BW; i < BH * BW; i++)
                 _pixels[i] = Bg;
             int half = (BH - WY) / 2, mid = WY + half;
-            int grid = unchecked((int)0xFF2B3037), line = unchecked((int)0xFF4F8CFF);
-            for (int x = 0; x < BW; x++)
+            int grid = unchecked((int)0xFF2B3037), peakColor = unchecked((int)0xFF2F4F8A), rmsColor = unchecked((int)0xFF4F8CFF), hot = unchecked((int)0xFFE0A030);
+            int voiceColor = unchecked((int)0xFF3CC47A), voicePeak = unchecked((int)0xFF1F6B44);
+            // 왼쪽 소리 크기 줄: 아래(BH-4)에서 위로 막대. 높이 = (dB - LevelFloorDb) / -LevelFloorDb. 맨 아래 3px은 말소리 띠
+            int baseY = BH - 5, barH = baseY - WY - 2;
+            foreach (float db in new float[] { -20, -40 })
+            {
+                int y = baseY - (int)(DbFrac(db) * barH);
+                for (int x = 0; x < SGW; x += 3)
+                    _pixels[y * BW + x] = grid;
+            }
+            // 그 구간에 말소리가 있는지 보는 용도 — 말소리로 보는 칸(초록): 배경(10초 RMS 하위 10%)보다 10dB 크고 -50dB 넘음.
+            // 실시간 자막 말 구간 끊기(SpeechChunker 기본값)와 같은 기준. 그 밖은 파랑. 옅은 = 최대, 진한 = RMS, -3dB 넘는 최대는 주황
+            float floor = NoiseFloorDb();
+            for (int x = 0; x < SGW; x++)
+            {
+                int hp = (int)(DbFrac(_peakHist[x]) * barH), hr = (int)(DbFrac(_rmsHist[x]) * barH);
+                bool voice = _rmsHist[x] > -50 && _rmsHist[x] > floor + 10;
+                int pc = _peakHist[x] > -3 ? hot : voice ? voicePeak : peakColor;
+                int rc = voice ? voiceColor : rmsColor;
+                if (voice)
+                    for (int y = BH - 3; y < BH; y++)
+                        _pixels[y * BW + x] = voiceColor;
+                for (int d = 0; d <= hp; d++)
+                    _pixels[(baseY - d) * BW + x] = d <= hr ? rc : pc;
+            }
+            // 오른쪽 지금 파형은 위아래 대칭(가운데 선)
+            for (int x = SPX; x < BW; x++)
                 _pixels[mid * BW + x] = grid;
-            int per = WaveRing / BW;
-            for (int x = 0; x < BW; x++)
+            // 오른쪽: 지금 파형(최근 0.5초). 크기를 dB로 눌러 작은 말소리도 보이게
+            const int width = BW - SPX;
+            int per = WaveRing / width;
+            for (int x = 0; x < width; x++)
             {
                 float lo = 0, hi = 0;
                 for (int k = 0; k < per; k++)
@@ -158,14 +243,16 @@ namespace FolderssVoice
                     if (v < lo) lo = v;
                     if (v > hi) hi = v;
                 }
-                int yTop = mid - (int)(hi * (half - 1)), yBottom = mid - (int)(lo * (half - 1));
+                int yTop = mid - (int)(DbFrac(ToDb(hi)) * (half - 1)), yBottom = mid + (int)(DbFrac(ToDb(-lo)) * (half - 1));
                 for (int y = Math.Max(WY, yTop); y <= Math.Min(BH - 1, yBottom); y++)
-                    _pixels[y * BW + x] = line;
+                    _pixels[y * BW + SPX + x] = rmsColor;
             }
         }
 
-        public void Clear()
+                public void Clear()
         {
+            for (int i = 0; i < SGW; i++)
+                _peakHist[i] = _rmsHist[i] = LevelFloorDb;
             for (int i = 0; i < _pixels.Length; i++)
                 _pixels[i] = Bg;
             RenderBitmap();
@@ -204,7 +291,18 @@ namespace FolderssVoice
             double imgW = Math.Max(0, _axis.ActualWidth - 40);
             Caption("스펙트로그램 (시간 →)", 40 + 4, 2);
             Caption("스펙트럼", 40 + imgW * SPX / BW + 4, 2);
-            Caption("파형", 40 + 4, _axis.ActualHeight * WY / BH + 1);
+            Caption("소리 크기 (dB)", 40 + 4, _axis.ActualHeight * WY / BH + 1);
+            Caption("지금 파형", 40 + imgW * SPX / BW + 4, _axis.ActualHeight * WY / BH + 1);
+            // 소리 크기 눈금: -20·-40dB (막대 아래 끝 = BH-5, 높이 = BH-5-WY-2)
+            double scale = _axis.ActualHeight / BH, baseY = (BH - 5) * scale, barH = (BH - 5 - WY - 2) * scale;
+            foreach (float db in new float[] { -20, -40 })
+            {
+                double y = baseY - DbFrac(db) * barH;
+                var t = new TextBlock { Text = db.ToString(CultureInfo.InvariantCulture), FontFamily = Mono, FontSize = 9, Foreground = fg };
+                Canvas.SetLeft(t, 8);
+                Canvas.SetTop(t, y - 6);
+                _axis.Children.Add(t);
+            }
         }
 
         private void Caption(string text, double x, double y)

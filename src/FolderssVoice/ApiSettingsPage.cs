@@ -35,8 +35,10 @@ namespace FolderssVoice
         private Button _activeDownload;     // 지금 받는 중인 버튼("받기 취소"로 바뀜)
         private CancellationTokenSource _downloading, _testing, _serverTesting;
         private TabControl _tabs;
-        private TabItem _tabLive, _tabServers, _tabInstall;
-        private StackPanel _livePage, _serversPage, _installPage, _serverEditor;
+        private TabItem _tabLanguage, _tabLive, _tabServers, _tabSpeakers, _tabInstall;
+        private StackPanel _languagePage, _livePage, _serversPage, _speakersPage, _installPage, _serverEditor;
+        private ComboBox _language;
+        private TextBlock _languageWarning;
         private ListBox _serverList;
         private Button _serverRemove, _serverTest;
         private TextBlock _serverTestResult;
@@ -55,23 +57,30 @@ namespace FolderssVoice
             // 설정 창은 탭 내용에 글자색을 물려주지 않는다 — 모든 글과 테마 스타일이 없는 컨트롤(PasswordBox·CheckBox)에 테마 색을 직접 연결한다
             root.Unloaded += (o, e) => { _downloading?.Cancel(); _testing?.Cancel(); _serverTesting?.Cancel(); };
 
-            // 탭: [실시간 자막] [외부 서버] [설치]. 탭 머리글은 테마 색으로 직접 그린다(기본 TabItem은 어두운 테마에서 흰 머리글이 된다)
+            // 탭: [언어] [실시간 자막] [외부 서버] [화자 분리] [설치]. 탭 머리글은 테마 색으로 직접 그린다(기본 TabItem은 어두운 테마에서 흰 머리글이 된다)
             _tabs = new TabControl { Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0, 12, 0, 0) };
             AutomationProperties.SetAutomationId(_tabs, "SettingsTabs");
             _tabs.Resources.Add(typeof(TabItem), TabItemStyle());
 
+            _languagePage = new StackPanel();
+            BuildLanguage(_languagePage);
             _livePage = new StackPanel();
             BuildLiveCaption(_livePage);
             BuildContextAndWindows(_livePage);
             _serversPage = new StackPanel();
             BuildServers(_serversPage);
+            _speakersPage = new StackPanel();
+            BuildSpeakers(_speakersPage);
             _installPage = new StackPanel();
             BuildInstall(_installPage);
 
+            _tabLanguage = Tab("언어", "SettingsTabLanguage", _languagePage, "영상·회의에서 말하는 언어(받아쓰기에 씀)");
             _tabLive = Tab("실시간 자막", "SettingsTabLive", _livePage, "엔진·모델·보정·Windows 음성 인식");
             _tabServers = Tab("외부 서버", "SettingsTabServers", _serversPage, "자막 만들기·실시간 자막에 쓸 외부 인식 서버(OpenAI 호환)를 등록합니다. 여러 개를 등록할 수 있습니다.");
+            _tabSpeakers = Tab("화자 분리", "SettingsTabSpeakers", _speakersPage, "자막 만들기에서 누가 말했는지 나누는 방법(이 PC에서 처리)");
             _tabInstall = Tab("설치", "SettingsTabInstall", _installPage, "이 PC에서 돌리는 모델이 설치되었는지 한눈에 보고 받습니다.");
-            _tabs.SelectedItem = _tabLive;
+            _tabs.SelectedItem = _tabLanguage;
+            UpdateLanguageWarning();
             // 안쪽 콤보·목록의 SelectionChanged도 올라오므로 탭 컨트롤 자신의 것만
             _tabs.SelectionChanged += (o, e) => { if (e.OriginalSource == _tabs) OnTabChanged(); };
             root.Children.Add(_tabs);
@@ -120,6 +129,184 @@ namespace FolderssVoice
                 RefreshEngineChoices();     // 외부 서버 탭에서 고친 목록을 엔진 선택에 반영
             else if (_tabs.SelectedItem == _tabInstall)
                 UpdateInstallList();
+            else if (_tabs.SelectedItem == _tabLanguage)
+                UpdateLanguageWarning();
+            else if (_tabs.SelectedItem == _tabSpeakers)
+                UpdateSpeakerModelState();
+        }
+
+        // ───────────────────────── 언어 ─────────────────────────
+
+        /// <summary>
+        /// [언어] 탭: 콘텐츠 언어(영상·회의에서 말하는 언어). 나중에 "번역 대상 언어"가 같은 탭 아래에 절로 더해질 것을 생각해
+        /// 절 제목 + 콤보 + 설명 묶음으로 둔다.
+        /// </summary>
+        private void BuildLanguage(Panel panel)
+        {
+            var title = new TextBlock { Text = "콘텐츠 언어", FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 0, 0, 6) };
+            title.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
+            panel.Children.Add(title);
+            panel.Children.Add(Note("영상·회의에서 말하는 언어입니다. 받아쓰기(실시간 자막·자막 만들기)가 이 언어로 알아듣습니다. "
+                + "자동 감지는 모델·서버가 소리에서 언어를 고릅니다(짧은 말에서는 틀리기 쉬움)."));
+
+            panel.Children.Add(Label("말하는 언어"));
+            _language = Combo("ContentLanguageCombo", 200);
+            foreach (var c in ContentLanguage.Choices)
+                _language.Items.Add(new Choice { Key = c.Code, Label = c.Label });
+            string current = LiveCaptionSettings.Language(_m);
+            _language.SelectedItem = _language.Items.Cast<Choice>().First(c => c.Key == current);
+            panel.Children.Add(_language);
+            panel.Children.Add(Note("이 PC 실시간 엔진(sherpa-onnx)의 받아쓰기 모델과 자막 만들기의 '한국어 스트리밍 Zipformer'는 한국어 전용입니다. "
+                + "다른 언어는 실시간 자막 엔진을 서버(예: 이 PC에서 돌리는 Whisper large 서버)로 바꾸거나, 자막 만들기에서 Whisper·SenseVoice 모델이나 서버를 고르세요."));
+            _languageWarning = Note("");
+            _languageWarning.Margin = new Thickness(0, 6, 0, 0);
+            _languageWarning.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
+            AutomationProperties.SetAutomationId(_languageWarning, "ContentLanguageWarning");
+            panel.Children.Add(_languageWarning);
+            _language.SelectionChanged += (o, e) => { UpdateLanguageWarning(); if (_liveEngine != null) UpdateModelState(); };
+        }
+
+        private string SelectedLanguage { get { return (_language?.SelectedItem as Choice)?.Key ?? ContentLanguage.Default; } }
+
+        /// <summary>지금 고른 실시간 자막 엔진이 고른 언어를 받아쓸 수 없으면 그 이유(이 PC 엔진 + 한국어 아님).</summary>
+        private void UpdateLanguageWarning()
+        {
+            if (_languageWarning == null || _liveEngine == null)
+                return;
+            string reason = SelectedEngine == LiveCaptionSettings.EngineLocal ? LiveCaptionSettings.LocalLanguageReason(SelectedLanguage) : null;
+            _languageWarning.Text = reason == null ? "" : "실시간 자막: " + reason;
+            _languageWarning.Visibility = reason == null ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        // ───────────────────────── 화자 분리 ─────────────────────────
+
+        private ComboBox _speakerCount;
+        private Slider _sensitivity;
+        private TextBlock _thresholdText, _sensitivityLabel, _sensitivityNote, _speakerModelState;
+        private Button _thresholdReset;
+        private StackPanel _sensitivityBox;
+        private int _loadedSpeakerCount;
+
+        /// <summary>
+        /// [화자 분리] 탭: 기본 화자 수(자막 만들기 콤보와 같은 키) · 구분 민감도(자동일 때 쓰는 군집 문턱값) · 모델 상태.
+        /// 민감도 슬라이더는 오른쪽으로 갈수록 더 많은 사람으로 나눈다(내부 값은 문턱값 = 최소+최대 − 슬라이더 값, 작을수록 많이 나눔).
+        /// </summary>
+        private void BuildSpeakers(Panel panel)
+        {
+            var title = new TextBlock { Text = "화자 분리", FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 0, 0, 6) };
+            title.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
+            panel.Children.Add(title);
+            panel.Children.Add(Note("[자막 만들기]에서 누가 말했는지 나눕니다. 받아쓰기 모델·서버(Whisper large·Groq 등)와 상관없이 늘 이 PC에서 돌고, 소리를 밖으로 보내지 않습니다.\n"
+                + "모델: pyannote segmentation 3.0(말소리 구간) + 3D-Speaker ERes2NetV2(목소리 특징). 말 조각(줄)마다 목소리를 뽑아 비슷한 것끼리 묶습니다.\n"
+                + "배경음·음악이 큰 영상이나 짧은 녹음에서는 잘 나누지 못합니다(두 사람이 한 사람으로 묶이기도 함). 사람 수를 알면 정해 주는 쪽이 정확합니다."));
+
+            panel.Children.Add(Label("기본 화자 수"));
+            _speakerCount = Combo("DiarizationSpeakerCount", 160);
+            _speakerCount.Items.Add("자동");
+            for (int n = 1; n <= DiarizationSettings.MaxSpeakers; n++)
+                _speakerCount.Items.Add(n + "명");
+            _loadedSpeakerCount = DiarizationSettings.SpeakerCount(_m.GetSetting);
+            _speakerCount.SelectedIndex = _loadedSpeakerCount;
+            panel.Children.Add(_speakerCount);
+            panel.Children.Add(Note("[자막 만들기] 탭의 화자 수와 같은 값입니다(저장하면 그 칸도 바뀜). 자동은 아래 민감도로 사람 수를 짐작합니다."));
+
+            _sensitivityBox = new StackPanel();
+            _sensitivityLabel = Label("구분 민감도 (화자 수가 자동일 때)");
+            _sensitivityBox.Children.Add(_sensitivityLabel);
+            // [슬라이더 | 문턱값 | 기본값으로], 아래 줄에 슬라이더 양 끝 뜻
+            var row = new Grid { Margin = new Thickness(0, 2, 0, 0), Width = 480, HorizontalAlignment = HorizontalAlignment.Left };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(128) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            _sensitivity = new Slider
+            {
+                Minimum = DiarizationSettings.MinThreshold, Maximum = DiarizationSettings.MaxThreshold,
+                TickFrequency = DiarizationSettings.ThresholdStep, IsSnapToTickEnabled = true, TickPlacement = System.Windows.Controls.Primitives.TickPlacement.BottomRight,
+                SmallChange = DiarizationSettings.ThresholdStep, LargeChange = DiarizationSettings.ThresholdStep * 2, VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "오른쪽: 비슷한 목소리도 다른 사람으로 나눔 / 왼쪽: 적은 사람으로 묶음"
+            };
+            AutomationProperties.SetAutomationId(_sensitivity, "DiarizationSensitivity");
+            AutomationProperties.SetName(_sensitivity, "구분 민감도");
+            Place(row, _sensitivity, 0, 0);
+            _thresholdText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
+            _thresholdText.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
+            AutomationProperties.SetAutomationId(_thresholdText, "DiarizationThresholdText");
+            Place(row, _thresholdText, 0, 1);
+            _thresholdReset = new Button { Content = "기본값으로", Padding = new Thickness(10, 1, 10, 1), VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "문턱값 " + DiarizationSettings.Format(DiarizationSettings.DefaultThreshold) + "으로 되돌립니다." };
+            AutomationProperties.SetAutomationId(_thresholdReset, "DiarizationThresholdReset");
+            Place(row, _thresholdReset, 0, 2);
+            var ends = new DockPanel();
+            var right = Note("더 많은 사람으로 나눔 →");
+            DockPanel.SetDock(right, Dock.Right);
+            ends.Children.Add(right);
+            ends.Children.Add(Note("← 적은 사람으로 묶음"));
+            Place(row, ends, 1, 0);
+            _sensitivityBox.Children.Add(row);
+            _sensitivityNote = Note("");
+            AutomationProperties.SetAutomationId(_sensitivityNote, "DiarizationSensitivityNote");
+            _sensitivityBox.Children.Add(_sensitivityNote);
+            panel.Children.Add(_sensitivityBox);
+            SetThreshold(DiarizationSettings.Threshold(_m.GetSetting));
+            _sensitivity.ValueChanged += (o, e) => UpdateThresholdText();
+            _thresholdReset.Click += (o, e) => SetThreshold(DiarizationSettings.DefaultThreshold);
+            _speakerCount.SelectionChanged += (o, e) => UpdateSensitivityEnabled();
+            UpdateSensitivityEnabled();
+
+            panel.Children.Add(Label("모델"));
+            _speakerModelState = Note("");
+            _speakerModelState.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
+            AutomationProperties.SetAutomationId(_speakerModelState, "DiarizationModelState");
+            panel.Children.Add(_speakerModelState);
+            UpdateSpeakerModelState();
+        }
+
+        /// <summary>슬라이더 값 ↔ 문턱값: 오른쪽(큰 값)일수록 문턱값이 작아져 더 많은 사람으로 나뉜다.</summary>
+        private float SelectedThreshold
+        {
+            get { return DiarizationSettings.ClampThreshold(DiarizationSettings.MinThreshold + DiarizationSettings.MaxThreshold - _sensitivity.Value); }
+        }
+
+        private void SetThreshold(float threshold)
+        {
+            _sensitivity.Value = Math.Round(DiarizationSettings.MinThreshold + DiarizationSettings.MaxThreshold - DiarizationSettings.ClampThreshold(threshold), 2);
+            UpdateThresholdText();
+        }
+
+        private void UpdateThresholdText()
+        {
+            float t = SelectedThreshold;
+            bool isDefault = Math.Abs(t - DiarizationSettings.DefaultThreshold) < 0.001f;
+            _thresholdText.Text = "문턱값 " + DiarizationSettings.Format(t) + (isDefault ? " (기본)" : "");
+            _thresholdReset.IsEnabled = !isDefault && _speakerCount.SelectedIndex == 0;
+        }
+
+        /// <summary>사람 수를 정하면 민감도는 쓰이지 않는다 — 흐리게(값은 그대로 저장).</summary>
+        private void UpdateSensitivityEnabled()
+        {
+            bool auto = _speakerCount.SelectedIndex <= 0;
+            _sensitivity.IsEnabled = auto;
+            _sensitivityBox.Opacity = auto ? 1 : 0.5;
+            _sensitivityNote.Text = auto
+                ? "자동일 때 목소리 특징이 얼마나 달라야 다른 사람으로 볼지 정합니다(내부 문턱값 " + DiarizationSettings.Format(DiarizationSettings.MinThreshold) + "~" + DiarizationSettings.Format(DiarizationSettings.MaxThreshold)
+                    + ", 작을수록 많이 나눔). 두 사람이 한 사람으로 묶이면 오른쪽으로, 한 사람이 여럿으로 쪼개지면 왼쪽으로 옮겨 보세요. 다음 [자막 만들기]부터 적용됩니다."
+                : "화자 수를 " + _speakerCount.SelectedIndex + "명으로 정해 두어 민감도는 쓰지 않습니다(자동으로 돌리면 다시 씀).";
+            UpdateThresholdText();
+        }
+
+        /// <summary>화자 분리 모델(segmentation·embedding) 설치 여부 — [설치] 탭과 같은 판정(이름·크기). 받기는 [설치] 탭에서.</summary>
+        private void UpdateSpeakerModelState()
+        {
+            if (_speakerModelState == null)
+                return;
+            var files = new[] { ModelCatalog.Segmentation, ModelCatalog.Embedding };
+            var missing = ModelCatalog.Missing(LiveCaptionSettings.ModelFolder(_m), files);
+            _speakerModelState.Text = missing.Count == 0
+                ? "✓ 설치됨 — " + string.Join(", ", files.Select(f => f.Name))
+                : "설치 안 됨: " + string.Join(", ", missing.Select(f => f.Name)) + " — [설치] 탭의 '화자 나누기'에서 받습니다(처음 [자막 만들기]를 누를 때 받아도 됨, "
+                    + Math.Max(1, missing.Sum(f => f.Size) / 1048576) + "MB).";
         }
 
         // ───────────────────────── 설치 ─────────────────────────
@@ -159,7 +346,7 @@ namespace FolderssVoice
                 new InstallItem { Name = "한국어 스트리밍 Zipformer", Use = "실시간 자막 — 이 PC 엔진에 필요(1단계)", Files = ModelCatalog.KoreanStreaming },
                 new InstallItem { Name = "Whisper small (OpenAI)", Use = "실시간 자막 보정(기본) · 자막 만들기(기본)", Files = ModelCatalog.WhisperSmall.Files.ToArray() },
                 new InstallItem { Name = "SenseVoice (Alibaba)", Use = "실시간 자막 보정 · 자막 만들기 — 라이선스 확인 필요", Files = ModelCatalog.SenseVoice.Files.ToArray() },
-                new InstallItem { Name = "화자 나누기 (pyannote · CAM++)", Use = "자막 만들기에 필요(누가 말했는지 구분)", Files = new[] { ModelCatalog.Segmentation, ModelCatalog.Embedding } },
+                new InstallItem { Name = "화자 나누기 (pyannote · ERes2NetV2)", Use = "자막 만들기에 필요(누가 말했는지 구분)", Files = new[] { ModelCatalog.Segmentation, ModelCatalog.Embedding } },
             };
             int row = 0;
             foreach (var it in items)
@@ -419,7 +606,7 @@ namespace FolderssVoice
             _serverTestResult.Text = "테스트 중…";
             try
             {
-                _serverTestResult.Text = await LiveCaptionSettings.TestAsync(_m, LiveCaptionSettings.EngineServer, LiveCaptionSettings.RefineNone, srv.Clone(), cts.Token);
+                _serverTestResult.Text = await LiveCaptionSettings.TestAsync(_m, LiveCaptionSettings.EngineServer, LiveCaptionSettings.RefineNone, srv.Clone(), SelectedLanguage, cts.Token);
             }
             catch (Exception ex)
             {
@@ -503,7 +690,7 @@ namespace FolderssVoice
             _testResult.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
             panel.Children.Add(_testResult);
 
-            _liveEngine.SelectionChanged += (o, e) => { _testResult.Text = ""; UpdateModelState(); };
+            _liveEngine.SelectionChanged += (o, e) => { _testResult.Text = ""; UpdateModelState(); UpdateLanguageWarning(); };
             _liveRefine.SelectionChanged += (o, e) => { _testResult.Text = ""; UpdateModelState(); };
             UpdateModelState();
         }
@@ -566,7 +753,9 @@ namespace FolderssVoice
             var refine = LiveCaptionSettings.RefineModelOf(SelectedRefine);
             SetRow(_refineState, _refineDownload, local, RefineMissing(), refine?.Files.Sum(f => f.Size) ?? 0,
                 refine == null ? "보정 없이 1단계 글만 씁니다." : null);
+            string language = local ? LiveCaptionSettings.LocalLanguageReason(SelectedLanguage) : null;
             _modelState.Text = !local ? ""
+                : language != null ? language
                 : missing.Count == 0 ? "모델: 준비됨"
                 : "모델: " + string.Join(", ", missing.Select(f => f.Name)) + " 없음 — 모델 옆 [받기]나 [필요한 모델 모두 받기]로 huggingface.co에서 받습니다(" + Math.Max(1, missing.Sum(f => f.Size) / 1048576) + "MB, 소리는 보내지 않음).";
         }
@@ -710,7 +899,7 @@ namespace FolderssVoice
             var api = (_servers.FirstOrDefault(x => x.Id == SelectedServerId) ?? new ApiSettings()).Clone();
             try
             {
-                _testResult.Text = await LiveCaptionSettings.TestAsync(_m, SelectedEngine, SelectedRefine, api, cts.Token);
+                _testResult.Text = await LiveCaptionSettings.TestAsync(_m, SelectedEngine, SelectedRefine, api, SelectedLanguage, cts.Token);
             }
             catch (Exception ex)
             {
@@ -747,6 +936,14 @@ namespace FolderssVoice
             _m.SetSetting(LiveCaptionPanel.KeyWindowsAllowed, _windowsDictation.IsChecked == true ? "true" : "false");
             _m.SetSetting(LiveCaptionPanel.KeyEngine, SelectedEngine);
             _m.SetSetting(LiveCaptionPanel.KeyRefine, SelectedRefine);
+            _m.SetSetting(ContentLanguage.SettingKey, SelectedLanguage);
+            _m.SetSetting(DiarizationSettings.ThresholdKey, DiarizationSettings.Format(SelectedThreshold));
+            // 화자 수는 [자막 만들기] 콤보도 바로 저장하므로, 이 탭에서 바꿨을 때만 쓴다(창을 연 뒤 콤보에서 고른 값을 덮지 않게)
+            if (_speakerCount.SelectedIndex != _loadedSpeakerCount)
+            {
+                _m.SetSetting(DiarizationSettings.SpeakerCountKey, Math.Max(0, _speakerCount.SelectedIndex).ToString(CultureInfo.InvariantCulture));
+                _loadedSpeakerCount = _speakerCount.SelectedIndex;
+            }
         }
 
         private static TextBox Field(Panel host, string label, string value, string id, string hint)

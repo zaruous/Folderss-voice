@@ -74,10 +74,23 @@ namespace FolderssVoice
             }
         }
 
-        /// <summary>그 엔진을 지금 켤 수 없는 이유(null이면 켤 수 있음). <paramref name="needsModel"/>: 이유가 모델 없음(허용 문제가 아님).</summary>
-        public static string Reason(IPluginManager m, string engine, out bool needsModel)
+        /// <summary>콘텐츠 언어(설정 > 녹음기 > [언어], 기본 한국어).</summary>
+        public static string Language(IPluginManager m) { return ContentLanguage.Get(k => Get(m, k)); }
+
+        /// <summary>이 PC 엔진(1단계 한국어 스트리밍 Zipformer)이 그 언어를 받아쓸 수 없는 이유(null이면 됨).</summary>
+        public static string LocalLanguageReason(string language)
         {
-            needsModel = false;
+            return ContentLanguage.IsKorean(language) ? null
+                : "이 PC 엔진(한국어 스트리밍 Zipformer)은 한국어 전용입니다(콘텐츠 언어: " + ContentLanguage.Label(language) + ") — 설정 > 녹음기 > 언어를 한국어로 두거나 엔진을 서버로 바꾸세요.";
+        }
+
+        /// <summary>
+        /// 그 엔진을 지금 켤 수 없는 이유(null이면 켤 수 있음). <paramref name="keepSwitch"/>: 이유가 모델 없음·언어처럼 받거나 설정만 바꾸면 되는 것
+        /// (허용 문제가 아님) — 저장된 스위치를 끄지 않아 고치면 다시 켜진다.
+        /// </summary>
+        public static string Reason(IPluginManager m, string engine, out bool keepSwitch)
+        {
+            keepSwitch = false;
             switch (engine)
             {
                 case EngineServer:
@@ -90,8 +103,14 @@ namespace FolderssVoice
                     return Get(m, LiveCaptionPanel.KeyWindowsAllowed) == "true" ? null
                         : "설정 > 녹음기에서 'Windows 온라인 음성 인식으로 실시간 자막'을 허용해야 켤 수 있습니다(음성이 Microsoft로 갑니다).";
                 default:
+                    string language = LocalLanguageReason(Language(m));
+                    if (language != null)
+                    {
+                        keepSwitch = true;
+                        return language;
+                    }
                     var missing = LocalLiveEngine.MissingModels(ModelFolder(m));
-                    needsModel = missing.Count > 0;
+                    keepSwitch = missing.Count > 0;
                     return missing.Count == 0 ? null
                         : "이 PC 받아쓰기 모델(한국어 스트리밍 Zipformer, " + Math.Max(1, missing.Sum(f => f.Size) / 1048576) + "MB)이 없습니다 — 설정 > 녹음기 > 실시간 자막에서 모델 옆 [받기]를 누르세요.";
             }
@@ -125,13 +144,16 @@ namespace FolderssVoice
         /// - 서버: 무음 1초 WAV를 받아쓰기 요청으로 보내 응답이 오는지(전송 허용이 켜져 있어야 함).
         /// - Windows: 이 PC에 설치된 받아쓰기 언어를 읽을 수 있는지(소리는 보내지 않음).
         /// </summary>
-        public static Task<string> TestAsync(IPluginManager m, string engine, string refineKey, ApiSettings api, CancellationToken cancel)
+        /// <param name="language">콘텐츠 언어 코드(설정 창에서 저장 전 고른 값일 수 있음).</param>
+        public static Task<string> TestAsync(IPluginManager m, string engine, string refineKey, ApiSettings api, string language, CancellationToken cancel)
         {
             switch (engine)
             {
-                case EngineServer: return TestServerAsync(api, cancel);
+                case EngineServer: return TestServerAsync(api, language, cancel);
                 case EngineWindows: return TestWindowsAsync(m, cancel);
-                default: return Task.Run(() => TestLocal(m, refineKey, cancel), cancel);
+                default:
+                    string reason = LocalLanguageReason(language);
+                    return reason != null ? Task.FromResult("실패: " + reason) : Task.Run(() => TestLocal(m, refineKey, cancel), cancel);
             }
         }
 
@@ -168,6 +190,8 @@ namespace FolderssVoice
                 info.ArgumentList.Add(string.Join(";", refine.Models.Select(f => Path.Combine(folder, f.Name))));
                 info.ArgumentList.Add("--second-tokens");
                 info.ArgumentList.Add(Path.Combine(folder, refine.Tokens.Name));
+                info.ArgumentList.Add("--lang");
+                info.ArgumentList.Add(ContentLanguage.Korean);
                 info.ArgumentList.Add("--second-wait");
                 info.ArgumentList.Add("60000");
             }
@@ -254,7 +278,7 @@ namespace FolderssVoice
             return sb.ToString();
         }
 
-        private static async Task<string> TestServerAsync(ApiSettings api, CancellationToken cancel)
+        private static async Task<string> TestServerAsync(ApiSettings api, string language, CancellationToken cancel)
         {
             if (string.IsNullOrWhiteSpace(api.Url))
                 return "실패: 외부 인식 서버 주소가 없습니다.";
@@ -267,7 +291,7 @@ namespace FolderssVoice
             {
                 using (var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) })
                 {
-                    string text = await new OpenAiTranscriber(http, api.Endpoint, api.Model, "ko", api.ApiKey).RecognizeAsync(new float[16000], 16000, cancel).ConfigureAwait(false);
+                    string text = await new OpenAiTranscriber(http, api.Endpoint, api.Model, ContentLanguage.ForServer(language), api.ApiKey).RecognizeAsync(new float[16000], 16000, cancel).ConfigureAwait(false);
                     return "정상: " + ApiEndpoint.HostOf(api.Endpoint) + "가 " + watch.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + "초에 응답했습니다"
                         + (string.IsNullOrWhiteSpace(text) ? "." : " (무음에 대한 글: \"" + text.Trim() + "\" — 짧은 소리에서 말을 지어내는 서버일 수 있습니다).");
                 }

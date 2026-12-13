@@ -40,9 +40,10 @@ namespace FolderssVoice.Platform
     {
         private readonly LiveCaptioner _live;
 
-        public ServerLiveEngine(int sampleRate, HttpClient http, string url, string model, string apiKey, int contextCaptions)
+        /// <param name="language">콘텐츠 언어 코드(<see cref="ContentLanguage"/>). auto면 언어를 빼고 보내 서버가 감지한다.</param>
+        public ServerLiveEngine(int sampleRate, HttpClient http, string url, string model, string apiKey, int contextCaptions, string language)
         {
-            _live = new LiveCaptioner(sampleRate, new OpenAiTranscriber(http, url, model, "ko", apiKey), contextCaptions: contextCaptions);
+            _live = new LiveCaptioner(sampleRate, new OpenAiTranscriber(http, url, model, ContentLanguage.ForServer(language), apiKey), contextCaptions: contextCaptions);
             _live.Caption += c => Caption?.Invoke(c);
             _live.Problem += (m, f) => Problem?.Invoke(m, f);
         }
@@ -176,6 +177,9 @@ namespace FolderssVoice.Platform
                 info.ArgumentList.Add(string.Join(";", refine.Models.Select(f => Path.Combine(modelFolder, f.Name))));
                 info.ArgumentList.Add("--second-tokens");
                 info.ArgumentList.Add(Path.Combine(modelFolder, refine.Tokens.Name));
+                // 1단계가 한국어 전용이라 이 엔진은 콘텐츠 언어가 한국어일 때만 시작한다(LiveCaptionSettings.Reason) — 보정 언어도 명시한다
+                info.ArgumentList.Add("--lang");
+                info.ArgumentList.Add(ContentLanguage.Korean);
             }
             if (LiveTrace.Enabled)
             {

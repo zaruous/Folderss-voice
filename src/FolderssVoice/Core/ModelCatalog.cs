@@ -60,10 +60,13 @@ namespace FolderssVoice.Core
             "csukuangfj/sherpa-onnx-pyannote-segmentation-3-0", "9403a6902bb58e3d5ae8c7e77c3422de279db2e0", "model.onnx",
             5992913, "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079");
 
-        /// <summary>화자 특징(3D-Speaker CAM++ zh-en, Apache-2.0). 시험한 세 모델 중 사람 수를 가장 잘 맞혔다(docs/design.md).</summary>
-        public static readonly ModelFile Embedding = new ModelFile("speaker-campplus.onnx",
-            "csukuangfj/speaker-embedding-models", "a8055d6daef723a6a4ecf4de233708575bf4994f", "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
-            28281165, "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b");
+        /// <summary>
+        /// 화자 특징(3D-Speaker ERes2NetV2, Apache-2.0). 2026-12-13 줄 단위 묶기로 바꾸며 CAM++ zh-en에서 교체 —
+        /// 다섯 모델(CAM++·WeSpeaker ResNet34/152·ERes2NetV2·TitaNet) 중 시험 대화·드라마 두 편을 모두 맞힌 문턱값 폭이 가장 넓었다(docs/design.md "줄 단위 화자 묶기").
+        /// </summary>
+        public static readonly ModelFile Embedding = new ModelFile("speaker-eres2netv2.onnx",
+            "csukuangfj/speaker-embedding-models", "7829dca2f727a909e19d85983779c16db91a8f98", "3dspeaker_speech_eres2netv2_sv_zh-cn_16k-common.onnx",
+            71441527, "eda0bf86422a9725a3523d5a1d3d75dedf340664e0ba65cfc1c7b2a78b6cf0b5");
 
         public static readonly AsrModel SenseVoice = new AsrModel
         {

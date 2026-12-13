@@ -26,7 +26,10 @@ namespace FolderssVoice.Platform
         /// 끝나면 결과 JSON 경로에 <see cref="Transcript"/>가 있다. 실패하면 예외(사용자에게 보일 문구).
         /// <paramref name="progress"/>(단계, 0~1)는 다른 스레드에서 온다.
         /// </summary>
-        public static async Task RunAsync(string workerExe, string wavPath, string outputPath, string modelFolder, AsrModel asr, int speakers,
+        /// <param name="speakers">화자 수(0=자동)</param>
+        /// <param name="threshold">화자 분리 군집 문턱값(<see cref="DiarizationSettings"/>, 화자 수가 자동일 때만 쓰임)</param>
+        /// <param name="language">콘텐츠 언어 코드(<see cref="ContentLanguage"/>: ko·en·ja·zh·auto). 작업 프로세스가 모델마다 맞는 표기로 바꾼다.</param>
+        public static async Task RunAsync(string workerExe, string wavPath, string outputPath, string modelFolder, AsrModel asr, int speakers, float threshold, string language,
             Action<string, double> progress, CancellationToken cancel)
         {
             if (!File.Exists(workerExe))
@@ -46,8 +49,9 @@ namespace FolderssVoice.Platform
                 "--seg", Path.Combine(modelFolder, ModelCatalog.Segmentation.Name),
                 "--emb", Path.Combine(modelFolder, ModelCatalog.Embedding.Name),
                 "--asr", asr.Kind,
-                "--speakers", speakers.ToString(CultureInfo.InvariantCulture)
+                "--lang", ContentLanguage.Normalize(language)
             };
+            args.AddRange(DiarizationSettings.WorkerArguments(speakers, threshold));
             if (asr.IsApi)
             {
                 args.AddRange(new[] { "--api-url", asr.ApiUrl, "--api-model", asr.ApiModel });

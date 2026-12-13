@@ -11,7 +11,7 @@ namespace FolderssVoice.Worker
 {
     /// <summary>
     /// 사용법: FolderssVoice.Worker transcribe --wav 녹음.wav --out 결과.json --seg 분할.onnx --emb 임베딩.onnx
-    ///           --asr whisper|sensevoice|zipformer-ko --asr-model a.onnx[;b.onnx[;c.onnx]] --tokens tokens.txt [--lang ko] [--speakers N] [--threads N]
+    ///           --asr whisper|sensevoice|zipformer-ko --asr-model a.onnx[;b.onnx[;c.onnx]] --tokens tokens.txt [--lang ko|en|ja|zh|auto] [--speakers N] [--threads N]
     ///         또는 --asr api --api-url http://서버/v1/audio/transcriptions [--api-model 이름]  (API 키는 환경 변수 FOLDERSS_VOICE_API_KEY)
     ///         api: 화자 분리는 이 PC에서 하고, 줄마다 잘라낸 소리(16 kHz WAV)만 OpenAI 호환 서버로 보내 글을 받는다.
     /// 표준 출력: 한 줄에 하나씩 "progress 단계 0~1" (단계: load, diarize, recognize). 끝나면 "done".
@@ -21,9 +21,10 @@ namespace FolderssVoice.Worker
     internal static class Program
     {
         /// <summary>
-        /// 사람 수를 모를 때 화자를 묶는 문턱값(클수록 적은 사람으로 묶인다). 2·3·4명 시험 대화에서 0.6~0.7이 모두 맞아 가운데를 쓴다.
+        /// 사람 수를 모를 때 화자를 묶는 문턱값(두 무리 평균 거리 1-코사인, 클수록 적은 사람으로 묶인다). 앱 쪽 DiarizationSettings.DefaultThreshold와 같아야 한다(단위 시험이 확인).
+        /// 줄 단위 묶기 + ERes2NetV2에서 시험 대화·드라마 두 편이 0.55~0.65에서 모두 맞아 가운데(2026-12-13).
         /// </summary>
-        private const float DefaultThreshold = 0.65f;
+        private const float DefaultThreshold = 0.6f;
 
         private static int Main(string[] args)
         {
@@ -97,17 +98,29 @@ namespace FolderssVoice.Worker
             // 1. 화자 분리: 누가 언제 말했나
             var turns = Diarize(audio, Need(o, "seg"), Need(o, "emb"), speakers, threshold, threads);
 
-            // 2. 줄 만들기: 같은 화자의 이어진 구간을 합치고 겹침을 표시
-            var lines = BuildLines(turns);
+            // 2. 줄 만들기. 기본은 줄(말 조각) 단위로 목소리를 다시 뽑아 묶는다(SpeakerClustering — 분할 모델이 화자 전환을 못 잡는 영상 대비).
+            //    --cluster sherpa 면 예전처럼 sherpa-onnx가 묶은 화자를 그대로 쓴다(비교용)
+            List<TranscriptLine> lines;
+            if (o.TryGetValue("cluster", out var cm) && cm == "sherpa")
+                lines = BuildLines(turns);
+            else
+            {
+                var pieces = SpeakerClustering.MakePieces(turns.Select(t => ((double)t.Start, (double)t.End)));
+                var embeddings = Embed(audio, pieces, Need(o, "emb"), threads);
+                var labels = SpeakerClustering.Cluster(embeddings, pieces, speakers, threshold);
+                lines = SpeakerClustering.BuildLines(pieces, labels, SpeakerClustering.Overlaps(turns.Select(t => ((double)t.Start, (double)t.End, t.Speaker)).ToList()));
+            }
 
             // 3. 줄마다 인식
             string kind = Need(o, "asr");
+            if (kind == "zipformer-ko" && ContentLanguage.ForSenseVoice(lang) != ContentLanguage.Korean)
+                throw new ArgumentException("zipformer-ko는 한국어 전용입니다(--lang " + lang + "). Whisper·SenseVoice·서버를 쓰세요.");
             if (kind == "none")       // 화자 분리만(시험·문턱값 조정용)
                 foreach (var line in lines) line.Text = "-";
             else
             {
                 using (var recognizer = kind == "api"
-                    ? (IRecognizer)new ApiRecognizer(Need(o, "api-url"), o.TryGetValue("api-model", out var am) ? am : "whisper-1", lang, Environment.GetEnvironmentVariable("FOLDERSS_VOICE_API_KEY"))
+                    ? (IRecognizer)new ApiRecognizer(Need(o, "api-url"), o.TryGetValue("api-model", out var am) ? am : "whisper-1", ContentLanguage.ForServer(lang), Environment.GetEnvironmentVariable("FOLDERSS_VOICE_API_KEY"))
                     : kind == "zipformer-ko"
                         ? new StreamingRecognizer(Need(o, "asr-model"), Need(o, "tokens"), threads)
                         : new LocalRecognizer(CreateRecognizer(kind, Need(o, "asr-model"), Need(o, "tokens"), lang, threads), kind == "whisper"))
@@ -168,6 +181,37 @@ namespace FolderssVoice.Worker
             }
         }
 
+        /// <summary>말 조각마다 목소리 벡터(길이 1). <see cref="SpeakerClustering.MinEmbed"/>보다 짧으면 null.</summary>
+        private static List<float[]> Embed(float[] audio, List<(double Start, double End)> pieces, string embModel, int threads)
+        {
+            const int Rate = 16000;
+            var config = new SpeakerEmbeddingExtractorConfig { Model = embModel, NumThreads = threads };
+            var result = new List<float[]>();
+            using (var extractor = new SpeakerEmbeddingExtractor(config))
+            {
+                foreach (var p in pieces)
+                {
+                    int from = Math.Max(0, (int)(p.Start * Rate)), to = Math.Min(audio.Length, (int)(p.End * Rate));
+                    if (to - from < SpeakerClustering.MinEmbed * Rate)
+                    {
+                        result.Add(null);
+                        continue;
+                    }
+                    var piece = new float[to - from];
+                    Array.Copy(audio, from, piece, 0, piece.Length);
+                    using (var stream = extractor.CreateStream())
+                    {
+                        stream.AcceptWaveform(Rate, piece);
+                        stream.InputFinished();
+                        var e = extractor.Compute(stream);
+                        double norm = Math.Sqrt(e.Sum(v => (double)v * v));
+                        result.Add(norm > 0 ? e.Select(v => (float)(v / norm)).ToArray() : null);
+                    }
+                }
+            }
+            return result;
+        }
+
         /// <summary>시각 순 화자 구간 → 줄. 같은 화자가 0.6초 안에 다시 말하면 한 줄로(최대 20초), 다른 화자와 0.2초 넘게 겹치면 겹침 표시.</summary>
         internal static List<TranscriptLine> BuildLines(List<OfflineSpeakerDiarizationSegment> turns)
         {
@@ -198,13 +242,13 @@ namespace FolderssVoice.Worker
                     throw new ArgumentException("whisper는 --asr-model 인코더;디코더 두 파일이 필요합니다.");
                 config.ModelConfig.Whisper.Encoder = files[0];
                 config.ModelConfig.Whisper.Decoder = files[1];
-                config.ModelConfig.Whisper.Language = lang;
+                config.ModelConfig.Whisper.Language = ContentLanguage.ForWhisper(lang);     // auto → 빈 값(sherpa-onnx가 소리에서 감지)
                 config.ModelConfig.Whisper.Task = "transcribe";
             }
             else if (kind == "sensevoice")
             {
                 config.ModelConfig.SenseVoice.Model = files[0];
-                config.ModelConfig.SenseVoice.Language = lang;
+                config.ModelConfig.SenseVoice.Language = ContentLanguage.ForSenseVoice(lang);   // auto 그대로
                 config.ModelConfig.SenseVoice.UseInverseTextNormalization = 1;
             }
             else
