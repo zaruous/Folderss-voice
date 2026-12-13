@@ -60,6 +60,10 @@ namespace FolderssVoice
         private bool _follow = true;    // 맨 아래를 따라감 — 사용자가 위로 올리면 끄고, 맨 아래로 내리면 다시 켠다
         private Button _clear, _copy;
         private ILiveCaptionEngine _live;
+        private Border _where;
+        private TextBlock _whereText;
+        private Button _fix;
+        private Action _fixAction;
         private string _engine = EngineLocal, _reason, _runningWith;    // 설정의 엔진, 켤 수 없는 이유, 지금 돌고 있는 엔진+보정
         private int _rate;
         private string _problem;
@@ -76,6 +80,12 @@ namespace FolderssVoice
 
         /// <summary>지금 소리를 받는 실시간 자막(없으면 null). 캡처 스레드에서 읽는다.</summary>
         public ILiveCaptionEngine Current { get { return Volatile.Read(ref _live); } }
+
+        /// <summary>모니터링(마이크 듣기)이 켜져 있는지 — 화면이 알려 준다. 멈춘 사유를 "모니터링 꺼짐"과 "화면 가려짐"으로 나눈다.</summary>
+        public Func<bool> MonitorOn { get; set; }
+
+        /// <summary>[모니터링 켜기]를 누름 — 화면이 모니터링을 켠다.</summary>
+        public Action TurnOnMonitor { get; set; }
 
         /// <summary>스위치가 켜져 있음(엔진이 실제로 도는지는 <see cref="Current"/>).</summary>
         public bool IsOn { get { return _toggle.IsChecked == true; } }
@@ -109,6 +119,20 @@ namespace FolderssVoice
             buttons.Children.Add(_copy);
             DockPanel.SetDock(buttons, Dock.Right);
             head.Children.Add(buttons);
+
+            // 처리 위치(이 PC / 전송 대상) — 상태 글이 좁아 말줄임돼도 보이게 따로(Codex UX 리뷰 1)
+            _where = new Border { CornerRadius = new CornerRadius(2), BorderThickness = new Thickness(1), Padding = new Thickness(5, 0, 5, 0), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            _whereText = new TextBlock { FontSize = 10.5 };
+            AutomationProperties.SetAutomationId(_whereText, "LiveCaptionWhere");
+            _where.Child = _whereText;
+            DockPanel.SetDock(_where, Dock.Left);
+            head.Children.Add(_where);
+            // 멈춘 사유를 고치는 버튼(모니터링 켜기·설정 열기) — 사유가 있을 때만(Codex UX 리뷰 3)
+            _fix = SmallButton("", "LiveCaptionFix", null);
+            _fix.Visibility = Visibility.Collapsed;
+            _fix.Click += (s, e) => _fixAction?.Invoke();
+            DockPanel.SetDock(_fix, Dock.Right);
+            head.Children.Add(_fix);
 
             _state = new TextBlock { Margin = new Thickness(8, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 11 };
             AutomationProperties.SetAutomationId(_state, "LiveCaptionState");
@@ -321,12 +345,24 @@ namespace FolderssVoice
                 return;
             var live = _live;
             string text;
+            string fix = null;
+            Action fixAction = null;
             if (!_toggle.IsEnabled)
+            {
                 text = _reason ?? "";
+                fix = "설정 열기";
+                fixAction = () => SettingsWindow.Show(_m, Window.GetWindow(this), RefreshAvailability);
+            }
             else if (_toggle.IsChecked != true)
                 text = LiveCaptionSettings.EngineLabel(_m, _engine) + Refining() + " · 꺼짐" + (_engine == EngineLocal ? "" : " — 소리를 보내지 않습니다");
+            else if (live == null && _problem == null && MonitorOn != null && !MonitorOn())
+            {
+                text = "모니터링(마이크 듣기)이 꺼져 있어 멈춤";
+                fix = "모니터링 켜기";
+                fixAction = TurnOnMonitor;
+            }
             else if (live == null)
-                text = _problem ?? "모니터링이 꺼져 있거나 화면이 가려져 멈춤";
+                text = _problem ?? "화면이 가려져 멈춤 — 녹음기 화면을 다시 보이면 이어집니다";
             else
             {
                 text = live.Target;
@@ -337,6 +373,24 @@ namespace FolderssVoice
             }
             _state.Text = text;
             _state.ToolTip = text;
+            _fixAction = fixAction;
+            _fix.Content = fix ?? "";
+            _fix.Visibility = fix != null && fixAction != null ? Visibility.Visible : Visibility.Collapsed;
+            UpdateWhere();
+        }
+
+        /// <summary>처리 위치 배지: 이 PC면 초록 "이 PC에서 처리", 아니면 주황 "→ 전송 대상".</summary>
+        private void UpdateWhere()
+        {
+            bool local = _engine == EngineLocal;
+            string target = local ? "이 PC에서 처리"
+                : _engine == EngineServer ? "→ " + (ApiEndpoint.HostOf(ApiSettings.Load(_m).Endpoint ?? "") is string h && h.Length > 0 ? h : "서버") + " 전송"
+                : "→ Microsoft 전송";
+            _whereText.Text = target;
+            var brush = local ? System.Windows.Media.Brushes.SeaGreen : System.Windows.Media.Brushes.DarkOrange;
+            _whereText.Foreground = brush;
+            _where.BorderBrush = brush;
+            _where.ToolTip = local ? "소리는 이 PC 밖으로 나가지 않습니다." : "실시간 자막이 켜져 있으면 말 구간의 소리를 이곳으로 보냅니다.";
         }
 
         /// <summary>고른 엔진을 지금 쓸 수 없음(모델 없음·허용 안 됨) — 화면이 주기적으로 다시 확인해 모델을 넣거나 허용하면 곧 켤 수 있게 한다.</summary>

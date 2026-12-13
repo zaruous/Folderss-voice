@@ -373,6 +373,19 @@ namespace FolderssVoice.UiTests
                     Assert.NotNull(Ui.ById<TextBlock>(window, "MicVolumeText"));
                     Assert.Equal("자동 맞춤", Ui.ById<Button>(window, "AutoLevelButton").Content);
                     Assert.False(Ui.ById<Button>(window, "NormalizeButton").IsEnabled);     // 고른 녹음이 없음
+                    // 처리 위치 배지(기본 이 PC 엔진)와 멈춘 사유 옆 해결 버튼(모델 없음 → 설정 열기 / 모니터링 꺼짐 → 모니터링 켜기)
+                    Assert.Equal("이 PC에서 처리", Ui.ById<TextBlock>(window, "LiveCaptionWhere").Text);
+                    Assert.Equal("이 PC에서 처리", Ui.ById<TextBlock>(window, "TranscriptWhere").Text);
+                    var fix = Ui.ById<Button>(window, "LiveCaptionFix");
+                    _out.WriteLine("해결 버튼: " + fix.Visibility + " / " + fix.Content + " / 상태: " + Ui.ById<TextBlock>(window, "LiveCaptionState").Text);
+                    if (fix.Visibility == Visibility.Visible)
+                        Assert.Contains(fix.Content as string, new[] { "설정 열기", "모니터링 켜기" });
+                    // 측정 전 게이지는 흐리게
+                    // Space: 체크 상자에 포커스가 있으면 녹음을 시작하지 않는다(체크 상자 몫)
+                    var monitor = Ui.Find<CheckBox>(window, c => Ui.ContentText(c.Content) == "모니터링");
+                    Ui.Focus(monitor);
+                    Ui.Press(monitor, Key.Space);      // 체크 상자가 처리(true)해도 되고, 녹음만 시작되지 않으면 된다
+                    Assert.True(Ui.ById<Button>(window, "RecordButton").IsEnabled, "녹음이 시작됨");
                     // 자막은 한 섹션: [실시간 | 녹음 파일] 중 하나만 보인다
                     var liveTab = Ui.ById<RadioButton>(window, "CaptionTabLive");
                     var fileTab = Ui.ById<RadioButton>(window, "CaptionTabFile");

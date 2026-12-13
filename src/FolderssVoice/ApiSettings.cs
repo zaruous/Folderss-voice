@@ -203,7 +203,7 @@ namespace FolderssVoice
             panel.Children.Add(_liveEngine);
             panel.Children.Add(Note("이 PC: sherpa-onnx가 아래 모델을 이 PC에서 돌립니다 — 소리를 밖으로 보내지 않습니다. 서버·Windows는 아래에서 전송을 허용해야 켤 수 있습니다."));
 
-            panel.Children.Add(Label("받아쓰기 모델 (이 PC 엔진, 1단계)"));
+            panel.Children.Add(Label("받아쓰기 모델 — 실시간 자막에 필요 (이 PC 엔진, 1단계)"));
             var model = new TextBlock { Text = LiveCaptionSettings.LocalModelLabel, Margin = new Thickness(0, 0, 0, 2), TextWrapping = TextWrapping.Wrap };
             model.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
             AutomationProperties.SetAutomationId(model, "LiveCaptionModel");
@@ -212,7 +212,7 @@ namespace FolderssVoice
                 () => LocalLiveEngine.MissingModels(LiveCaptionSettings.ModelFolder(_m))));
             panel.Children.Add(Note("말하는 동안 글을 바로 보여 주고, 쉼 0.5초에서 문장을 확정합니다. 한국어 전용."));
 
-            panel.Children.Add(Label("보정 모델 (이 PC 엔진, 2단계)"));
+            panel.Children.Add(Label("보정 모델 — 선택, 정확도 보정 (이 PC 엔진, 2단계)"));
             _liveRefine = Combo("LiveCaptionRefine", 260);
             foreach (var key in new[] { LiveCaptionSettings.RefineNone }.Concat(LiveCaptionSettings.RefineModels.Select(x => x.Key)))
                 _liveRefine.Items.Add(new Choice { Key = key, Label = LiveCaptionSettings.RefineLabel(key) });

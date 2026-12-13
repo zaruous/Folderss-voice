@@ -40,7 +40,8 @@ namespace FolderssVoice
         private int _currentRow = -1;
         private bool _refreshingAsr;
 
-        private TextBlock _fileText, _hint, _busyText;
+        private TextBlock _fileText, _hint, _busyText, _whereText;
+        private Border _where;
         private ComboBox _asrCombo, _countCombo;
         private Button _makeButton, _srtButton, _cancelButton;
         private ProgressBar _bar;
@@ -89,6 +90,7 @@ namespace FolderssVoice
             {
                 if (!_refreshingAsr && _asrCombo.SelectedItem is AsrModel chosen)
                     Save(KeyAsr, chosen.Key);
+                UpdateWhere();
             };
             _countCombo = Id(new ComboBox { Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = "말한 사람 수. 알면 정해 주는 쪽이 정확합니다." }, "SpeakerCountCombo");
@@ -102,7 +104,13 @@ namespace FolderssVoice
             _makeButton.Click += (s, e) => OnMake();
             _srtButton = Id(SmallButton("SRT 내보내기", "녹음 옆에 같은 이름의 .srt로 저장"), "SrtButton");
             _srtButton.Click += (s, e) => ExportSrt();
+            // 처리 위치: 고른 받아쓰기가 이 PC인지 서버로 보내는지(Codex UX 리뷰 1)
+            _whereText = new TextBlock { FontSize = 10.5 };
+            AutomationProperties.SetAutomationId(_whereText, "TranscriptWhere");
+            _where = new Border { CornerRadius = new CornerRadius(2), BorderThickness = new Thickness(1), Padding = new Thickness(5, 0, 5, 0), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, Child = _whereText };
+            buttons.Children.Add(_where);
             buttons.Children.Add(_asrCombo);
+            UpdateWhere();
             buttons.Children.Add(_countCombo);
             buttons.Children.Add(_makeButton);
             buttons.Children.Add(_srtButton);
@@ -197,6 +205,20 @@ namespace FolderssVoice
             if (_file == null || Busy || !string.Equals(_file.Path, wavPath, StringComparison.OrdinalIgnoreCase) || File.Exists(Transcript.SidecarPath(_file.Path)))
                 return;
             SetFile(_file);
+        }
+
+        private void UpdateWhere()
+        {
+            if (_where == null)
+                return;
+            var asr = _asrCombo.SelectedItem as AsrModel;
+            bool server = asr != null && !string.IsNullOrEmpty(asr.ApiUrl);
+            string host = server ? ApiEndpoint.HostOf(asr.ApiUrl) : null;
+            _whereText.Text = server ? "→ " + (string.IsNullOrEmpty(host) ? "서버" : host) + " 전송" : "이 PC에서 처리";
+            var brush = server ? Brushes.DarkOrange : Brushes.SeaGreen;
+            _whereText.Foreground = brush;
+            _where.BorderBrush = brush;
+            _where.ToolTip = server ? "[자막 만들기]는 화자 나누기만 이 PC에서 하고, 줄마다 잘라낸 소리를 이 서버로 보냅니다." : "소리는 이 PC 밖으로 나가지 않습니다.";
         }
 
         public void SetFile(RecordingInfo file)

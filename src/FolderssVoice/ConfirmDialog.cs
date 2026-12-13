@@ -8,11 +8,11 @@ using System.Windows.Media;
 namespace FolderssVoice
 {
     /// <summary>
-    /// 테마 색을 따르는 작은 확인 창. Enter = 확인, Esc = 취소. 확인 버튼에 처음 포커스(휴지통처럼 되살릴 수 있는 작업용).
+    /// 테마 색을 따르는 작은 확인 창. Enter = 포커스된 버튼, Esc = 취소. 기본은 확인 버튼에 처음 포커스(휴지통처럼 되살릴 수 있는 작업용).
     /// </summary>
     internal sealed class ConfirmDialog : Window
     {
-        private ConfirmDialog(string caption, string message, string detail, string okText)
+        private ConfirmDialog(string caption, string message, string detail, string okText, bool focusCancel)
         {
             Title = caption;
             SizeToContent = SizeToContent.WidthAndHeight;
@@ -36,7 +36,7 @@ namespace FolderssVoice
                 root.Children.Add(sub);
             }
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
-            var ok = new Button { Content = okText, MinWidth = 90, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 6, 0), IsDefault = true };
+            var ok = new Button { Content = okText, MinWidth = 90, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 6, 0), IsDefault = !focusCancel };
             AutomationProperties.SetAutomationId(ok, "ConfirmOk");
             ok.Click += (s, e) => { DialogResult = true; };
             var cancel = new Button { Content = "취소", MinWidth = 70, Padding = new Thickness(10, 3, 10, 3), IsCancel = true };
@@ -45,13 +45,13 @@ namespace FolderssVoice
             buttons.Children.Add(cancel);
             root.Children.Add(buttons);
             Content = root;
-            Loaded += (s, e) => ok.Focus();
+            Loaded += (s, e) => { if (focusCancel) cancel.Focus(); else ok.Focus(); };
         }
 
-        /// <summary>확인을 누르면 true.</summary>
-        public static bool Show(Window owner, string caption, string message, string detail, string okText)
+        /// <summary>확인을 누르면 true. <paramref name="focusCancel"/>면 처음 포커스가 [취소](Enter가 취소) — 한 번에 많이 바뀌는 작업용.</summary>
+        public static bool Show(Window owner, string caption, string message, string detail, string okText, bool focusCancel = false)
         {
-            var d = new ConfirmDialog(caption, message, detail, okText);
+            var d = new ConfirmDialog(caption, message, detail, okText, focusCancel);
             if (owner != null && owner.IsVisible)
             {
                 d.Owner = owner;

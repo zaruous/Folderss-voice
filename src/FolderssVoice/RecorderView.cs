@@ -134,6 +134,8 @@ namespace FolderssVoice
                 Save(KeyGain, _gainSlider.Value.ToString(CultureInfo.InvariantCulture));
             };
 
+            Focusable = true;               // Esc로 컨트롤에서 빠져나오면 화면이 포커스를 받아 Space가 녹음 단축키가 된다
+            FocusVisualStyle = null;
             Loaded += (s, e) => { LoadDevices(); RefreshFiles(); UpdateCapture(); };
             Unloaded += (s, e) => OnUnloaded();
             IsVisibleChanged += (s, e) => UpdateCapture();
@@ -295,7 +297,8 @@ namespace FolderssVoice
             Grid.SetRow(ctrl, 3);
             left.Children.Add(ctrl);
 
-            var keys = Label("Space 녹음·일시정지 · Ctrl+. 중지 · 일시정지 구간은 파일에 들어가지 않습니다");
+            var keys = Label("Space 녹음·일시정지 · Ctrl+. 중지 · 다른 버튼·목록을 누른 뒤에는 Esc 후 Space");
+            keys.TextWrapping = TextWrapping.Wrap;
             keys.FontSize = 11;
             keys.Margin = new Thickness(0, 6, 0, 0);
             keys.SetResourceReference(TextBlock.ForegroundProperty, "DisabledTextBrush");
@@ -311,6 +314,14 @@ namespace FolderssVoice
             _livePanel = new LiveCaptionPanel(_m, SetStatus) { BorderThickness = new Thickness(0), Margin = new Thickness(0), Padding = new Thickness(0) };
             _livePanel.Changed += () => { UpdateLiveCaption(); UpdateCaptionTabs(); };
             _livePanel.RecordingCaptionsSaved += path => _transcriptPanel?.RefreshLive(path);
+            _livePanel.MonitorOn = () => _monitorOn;
+            _livePanel.TurnOnMonitor = () =>
+            {
+                _monitorOn = true;
+                _monitorCheck.IsChecked = true;
+                Save(KeyMonitor, "true");
+                UpdateCapture();
+            };
             _transcriptPanel = new TranscriptPanel(_m, PlayAt, SetStatus, path => RefreshFiles(path)) { Margin = new Thickness(0), MinHeight = 120 };
             var captions = BuildCaptionSection();
             Grid.SetRow(captions, 7);
@@ -683,6 +694,7 @@ namespace FolderssVoice
             public Ellipse Dot;
             public TextBlock Value;
             public Canvas Marker;
+            public Grid Bar;
             public Rectangle Needle;
         }
 
@@ -768,6 +780,7 @@ namespace FolderssVoice
                 Grid.SetColumn(r, bar.ColumnDefinitions.Count - 1);
                 bar.Children.Add(r);
             }
+            g.Bar = bar;
             g.Marker = new Canvas { IsHitTestVisible = false };
             Grid.SetColumnSpan(g.Marker, zones.Length);
             g.Needle = new Rectangle { Width = 3, Height = 12, Fill = Brushes.White, Stroke = Brushes.Black, StrokeThickness = 0.5, Visibility = Visibility.Hidden };
@@ -788,6 +801,7 @@ namespace FolderssVoice
                 g.Value.Text = "—";
                 g.Dot.Fill = Brushes.Gray;
                 g.Needle.Visibility = Visibility.Hidden;
+                g.Bar.Opacity = 0.3;        // 측정 전: 색 구간을 흐리게(Codex UX 리뷰 9)
             }
         }
 
@@ -804,6 +818,7 @@ namespace FolderssVoice
                 var g = _gauges[i];
                 var it = items[i];
                 g.Value.Text = it.Value.HasValue ? it.Text : "—";
+                g.Bar.Opacity = it.Value.HasValue ? 1 : 0.3;
                 g.Dot.Fill = GradeBrush(it.Grade);
                 g.Value.ToolTip = it.Advice ?? it.Text;
                 if (it.Value.HasValue && g.Marker.ActualWidth > 0)
@@ -1129,11 +1144,17 @@ namespace FolderssVoice
 
         private void OnPreviewKeyDown(object sender, KeyEventArgs e)
         {
-            // 글 입력 중이거나 자막 패널·콤보 상자에 포커스가 있으면 Space를 가로채지 않는다
+            // 글 입력 중이거나 자막 패널·콤보 상자에 포커스가 있으면 키를 가로채지 않는다
             var focused = Keyboard.FocusedElement as DependencyObject;
             if (focused is TextBox || focused is ComboBox || focused is ComboBoxItem || (focused is Visual && _transcriptPanel.IsAncestorOf(focused)))
                 return;
-            if (e.Key == Key.Space && Keyboard.Modifiers == ModifierKeys.None)
+            if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && focused != this)
+            {
+                Keyboard.Focus(this);       // 컨트롤에서 빠져나와 Space를 다시 녹음 단축키로
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == Key.Space && Keyboard.Modifiers == ModifierKeys.None && !SpaceBelongsTo(focused))
             {
                 if (_recorder == null)
                     StartRecording();
@@ -1146,6 +1167,17 @@ namespace FolderssVoice
                 StopRecording(null);
                 e.Handled = true;
             }
+        }
+
+        /// <summary>
+        /// Space를 그 컨트롤에 맡길지: 체크 상자·버튼·라디오·목록·슬라이더·메뉴는 Space가 제 동작이다(체크 상자를 Space로 켜다 녹음이 시작되던 문제, Codex UX 리뷰 2).
+        /// 녹음 제어 버튼(녹음·일시정지·중지)은 예외 — 누른 뒤에도 Space로 일시정지할 수 있게.
+        /// </summary>
+        private bool SpaceBelongsTo(DependencyObject focused)
+        {
+            if (focused == _recordButton || focused == _pauseButton || focused == _stopButton)
+                return false;
+            return focused is ButtonBase || focused is ListBoxItem || focused is Selector || focused is Slider || focused is MenuItem || focused is ScrollBar;
         }
 
         private void UpdateControls()
@@ -1522,8 +1554,9 @@ namespace FolderssVoice
             UpdatePlayer();
             MeasureSelected();
             _transcriptPanel.SetFile(f);
-            if (f != null && _fileTab != null)
-                _fileTab.IsChecked = true;      // 녹음을 고르면 그 자막을 보인다
+            // 녹음을 고르면 그 자막을 보인다 — 단 실시간 자막이 도는 중이면 읽던 자막을 가리지 않는다(Codex UX 리뷰 5). 탭은 ●로 안다
+            if (f != null && _fileTab != null && _livePanel.Current == null)
+                _fileTab.IsChecked = true;
         }
 
         /// <summary>고른 녹음을 그 시각부터 재생한다(자막 줄·화자 들어보기).</summary>
@@ -1817,6 +1850,7 @@ namespace FolderssVoice
             box.LostKeyboardFocus += (s, e) => { box.ToolTip = null; finish(true); };
             box.Focus();
             box.SelectAll();
+            SetStatus("이름 바꾸기: Enter 저장 · Esc 취소 · 다른 곳을 누르면 저장");
         }
 
         /// <summary>녹음과 동반 파일(.voice.json·.srt·.live.txt)의 이름을 함께 바꾼다. 문제가 있으면 그 설명, 성공·그대로면 null.</summary>
@@ -1864,7 +1898,8 @@ namespace FolderssVoice
             int extra = withCompanions.Sum(x => x.Extra.Count);
             string title = files.Count == 1 ? "'" + System.IO.Path.GetFileName(files[0].Path) + "'을(를) 휴지통으로 옮길까요?" : "녹음 " + files.Count + "개를 휴지통으로 옮길까요?";
             string detail = (extra > 0 ? "자막 등 딸린 파일 " + extra + "개도 함께 옮깁니다. " : "") + "휴지통에서 되살릴 수 있습니다.";
-            if (!ConfirmDialog.Show(Window.GetWindow(this), "휴지통으로 옮기기", title, detail, "휴지통으로"))
+            // 여러 개는 실수로 Enter를 눌러도 옮기지 않게 첫 포커스를 [취소]에(Codex UX 리뷰 8)
+            if (!ConfirmDialog.Show(Window.GetWindow(this), "휴지통으로 옮기기", title, detail, "휴지통으로", focusCancel: files.Count > 1))
             {
                 (_list.SelectedItem as ListBoxItem)?.Focus();
                 return;
