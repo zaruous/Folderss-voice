@@ -37,6 +37,8 @@ namespace FolderssVoice
         private float _accPeak; private double _accSq; private int _accN;
         private float _lastPeakDb = LevelFloorDb, _lastRmsDb = LevelFloorDb;
         private readonly float[] _peakHist = new float[SGW], _rmsHist = new float[SGW];
+        private readonly bool[] _voiceHist = new bool[SGW];      // 칸이 들어올 때 한 번 정한 말소리 여부(다시 칠하지 않음)
+        private readonly VoiceGate _voiceGate = new VoiceGate();
         private const float LevelFloorDb = -60;     // 소리 크기 줄 아래 끝(이보다 작으면 0)
         private double _fMax = 8000;
         private int[] _rowLo, _rowHi;
@@ -157,8 +159,10 @@ namespace FolderssVoice
             _lastFrame = frame;
             Array.Copy(_peakHist, 1, _peakHist, 0, SGW - 1);
             Array.Copy(_rmsHist, 1, _rmsHist, 0, SGW - 1);
+            Array.Copy(_voiceHist, 1, _voiceHist, 0, SGW - 1);
             _peakHist[SGW - 1] = peakDb;
             _rmsHist[SGW - 1] = rmsDb;
+            _voiceHist[SGW - 1] = _voiceGate.Step(rmsDb, NoiseFloorDb());
             if (_rowLo == null)
                 return;
             for (int y = 0; y < SH; y++)
@@ -213,13 +217,13 @@ namespace FolderssVoice
                 for (int x = 0; x < SGW; x += 3)
                     _pixels[y * BW + x] = grid;
             }
-            // 그 구간에 말소리가 있는지 보는 용도 — 말소리로 보는 칸(초록): 배경(10초 RMS 하위 10%)보다 10dB 크고 -50dB 넘음.
-            // 실시간 자막 말 구간 끊기(SpeechChunker 기본값)와 같은 기준. 그 밖은 파랑. 옅은 = 최대, 진한 = RMS, -3dB 넘는 최대는 주황
-            float floor = NoiseFloorDb();
+            // 그 구간에 말소리가 있는지 보는 용도 — 말소리 칸(초록)은 칸이 들어올 때 VoiceGate가 한 번 정한다
+            // (배경보다 10dB 크고 -50dB 넘으면 켜고, 7dB 아래로 내려간 뒤 0.2초 지나 끔). 지나간 칸은 다시 칠하지 않아 깜빡이지 않는다.
+            // 켜는 기준은 실시간 자막 말 구간 끊기(SpeechChunker 기본값)와 같다. 그 밖은 파랑. 옅은 = 최대, 진한 = RMS, -3dB 넘는 최대는 주황
             for (int x = 0; x < SGW; x++)
             {
                 int hp = (int)(DbFrac(_peakHist[x]) * barH), hr = (int)(DbFrac(_rmsHist[x]) * barH);
-                bool voice = _rmsHist[x] > -50 && _rmsHist[x] > floor + 10;
+                bool voice = _voiceHist[x];
                 int pc = _peakHist[x] > -3 ? hot : voice ? voicePeak : peakColor;
                 int rc = voice ? voiceColor : rmsColor;
                 if (voice)
