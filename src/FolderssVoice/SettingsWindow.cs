@@ -31,9 +31,9 @@ namespace FolderssVoice
             w.SetResourceReference(Control.BackgroundProperty, "PanelBackground");
             var root = new DockPanel();
             var bar = new DockPanel { Margin = new Thickness(16, 8, 16, 12) };
-            var save = new Button { Content = "저장", Padding = new Thickness(16, 3, 16, 3), IsDefault = true };
+            var save = new Button { Content = "저장", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, MinWidth = 72, Margin = new Thickness(0), IsDefault = true };
             AutomationProperties.SetAutomationId(save, "SettingsWindowSave");
-            var close = new Button { Content = "닫기", Padding = new Thickness(16, 3, 16, 3), Margin = new Thickness(6, 0, 0, 0), IsCancel = true };
+            var close = new Button { Content = "닫기", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, MinWidth = 72, Margin = new Thickness(6, 0, 0, 0), IsCancel = true };
             var result = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), TextWrapping = TextWrapping.Wrap };
             result.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryText");
             save.Click += (o, e) =>

@@ -146,7 +146,7 @@ namespace FolderssVoice.UiTests.Headless
         {
             var root = new DockPanel();
             var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 4, 6, 2) };
-            var settings = new Button { Content = "⚙ 녹음기 설정", Padding = new Thickness(10, 2, 10, 2), ToolTip = "Folderss의 설정 > 녹음기 탭 대신(시험 호스트)" };
+            var settings = new Button { Content = "⚙ 녹음기 설정", Padding = new Thickness(10, 0, 10, 0), Height = 28, ToolTip = "Folderss의 설정 > 녹음기 탭 대신(시험 호스트)" };
             System.Windows.Automation.AutomationProperties.SetAutomationId(settings, "HostSettings");
             settings.Click += (o, e) => ShowSettings(owner);
             var note = new TextBlock { Text = "시험 호스트", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), FontSize = 11 };
@@ -174,8 +174,8 @@ namespace FolderssVoice.UiTests.Headless
             w.SetResourceReference(Control.BackgroundProperty, "PanelBackground");
             var root = new DockPanel();
             var bar = new DockPanel { Margin = new Thickness(16, 8, 16, 12) };
-            var save = new Button { Content = "저장", Padding = new Thickness(16, 3, 16, 3) };
-            var close = new Button { Content = "닫기", Padding = new Thickness(16, 3, 16, 3), Margin = new Thickness(6, 0, 0, 0) };
+            var save = new Button { Content = "저장", Padding = new Thickness(10, 0, 10, 0), Height = 28, MinWidth = 72, Margin = new Thickness(0) };     // 플러그인 SettingsWindow·UiKit.ButtonHeight와 같게
+            var close = new Button { Content = "닫기", Padding = new Thickness(10, 0, 10, 0), Height = 28, MinWidth = 72, Margin = new Thickness(6, 0, 0, 0) };
             var result = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), TextWrapping = TextWrapping.Wrap };
             result.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryText");
             save.Click += (o, e) =>

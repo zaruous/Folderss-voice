@@ -175,7 +175,6 @@ namespace FolderssVoice
         private static Button SmallButton(string text, string id, string tip)
         {
             var b = UiKit.SmallButton(text, tip, id);
-            b.Padding = new Thickness(8, 1, 8, 1);
             b.Margin = new Thickness(4, 0, 0, 0);
             return b;
         }

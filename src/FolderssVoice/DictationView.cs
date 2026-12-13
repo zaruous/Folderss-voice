@@ -55,7 +55,7 @@ namespace FolderssVoice
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             var top = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-            _voiceTypingButton = UiKit.Id(new Button { Content = "🎤 Win+H 음성 입력", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 12, 0),
+            _voiceTypingButton = UiKit.Id(new Button { Content = "🎤 Win+H 음성 입력", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(0, 0, 12, 0),
                 ToolTip = "Windows 음성 입력(Win+H)을 글 칸 끝에서 켭니다. Windows 기능이라 음성이 Microsoft로 갑니다.\n" +
                           "몇 초 조용하거나 다른 창으로 포커스가 옮겨지면 Windows가 끄므로 다시 누르세요. 이미 켜져 있을 때 누르면 꺼집니다." }, "DictationVoiceTyping");
             _voiceTypingButton.Click += (s, e) => StartVoiceTyping();
@@ -102,7 +102,7 @@ namespace FolderssVoice
 
         private static Button SmallButton(string text)
         {
-            return new Button { Content = text, Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 6, 0) };
+            return new Button { Content = text, Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(0, 0, 6, 0) };
         }
 
         /// <summary>

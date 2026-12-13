@@ -20,10 +20,24 @@ namespace FolderssVoice
             return element;
         }
 
+        /// <summary>모든 버튼의 높이(메인 화면·설정 창 공통). 버튼마다 여백을 따로 주면 높이가 들쭉날쭉해진다 — 새 버튼도 이 값을 쓴다.</summary>
+        public const double ButtonHeight = 28;
+
+        /// <summary>한 줄 입력칸(TextBox·PasswordBox·ComboBox) 높이 — 버튼과 같은 줄에 놓여도 높이가 맞게.</summary>
+        public const double FieldHeight = ButtonHeight;
+
+        /// <summary>
+        /// 콤보 안쪽 여백. Folderss 테마의 콤보 기본 여백(7,5)은 높이 <see cref="FieldHeight"/> 안에서 글자 아래를 자르므로 위아래를 줄인다.
+        /// </summary>
+        public static readonly Thickness ComboPadding = new Thickness(7, 2, 7, 2);
+
+        /// <summary>모든 버튼의 안쪽 여백(좌우 10).</summary>
+        public static readonly Thickness ButtonPadding = new Thickness(10, 0, 10, 0);
+
         /// <summary>작은 버튼(오른쪽 여백 4). <paramref name="id"/>가 있으면 AutomationId도.</summary>
         public static Button SmallButton(string text, string tip = null, string id = null)
         {
-            var b = new Button { Content = text, Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 4, 0), ToolTip = tip, VerticalAlignment = VerticalAlignment.Center };
+            var b = new Button { Content = text, Padding = ButtonPadding, Height = ButtonHeight, Margin = new Thickness(0, 0, 4, 0), ToolTip = tip, VerticalAlignment = VerticalAlignment.Center };
             if (id != null)
                 AutomationProperties.SetAutomationId(b, id);
             return b;

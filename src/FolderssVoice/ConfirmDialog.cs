@@ -36,10 +36,10 @@ namespace FolderssVoice
                 root.Children.Add(sub);
             }
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
-            var ok = new Button { Content = okText, MinWidth = 90, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 6, 0), IsDefault = !focusCancel };
+            var ok = new Button { Content = okText, MinWidth = 90, Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(0, 0, 6, 0), IsDefault = !focusCancel };
             AutomationProperties.SetAutomationId(ok, "ConfirmOk");
             ok.Click += (s, e) => { DialogResult = true; };
-            var cancel = new Button { Content = "취소", MinWidth = 70, Padding = new Thickness(10, 3, 10, 3), IsCancel = true };
+            var cancel = new Button { Content = "취소", MinWidth = 70, Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, IsCancel = true };
             AutomationProperties.SetAutomationId(cancel, "ConfirmCancel");
             buttons.Children.Add(ok);
             buttons.Children.Add(cancel);

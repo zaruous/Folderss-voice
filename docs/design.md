@@ -605,3 +605,11 @@ Windows에서 확인할 것:
 - 뺀 곳: `ModelCatalog.SenseVoice`·`AsrModels`, 실시간 보정 선택지(보정 없음 / Whisper small만), [설치] 탭 행, `SpecCheck`, `bench`, 작업 프로세스 `sensevoice` 종류(`CreateRecognizer`·`--second`), `ContentLanguage.ForSenseVoice`(zipformer-ko 한국어 확인은 새 `IsKoreanArgument`로 같은 규칙 유지).
 - 예전 저장값: `liveCaption.refine=sensevoice` → Whisper small(`ModelCatalog.NormalizeRefineKey`), `asrModel=sensevoice` → 목록 첫 항목 Whisper small(`TranscriptPanel`의 "없는 선택이면 첫 항목"). 단위 `ModelListTests`, 화면 `Settings_SavedSenseVoiceRefine_ShowsWhisperSmall`.
 - 모델 파일(`sense-voice.int8.onnx`·`sense-voice-tokens.txt`)은 코드가 더는 찾지 않는다(지우는 것은 사용자 쪽에서).
+
+## 버튼 크기 통일 (2026-12-13)
+
+- 메인 화면·설정 창의 버튼은 모두 높이 `UiKit.ButtonHeight`(28)와 여백 `UiKit.ButtonPadding`(좌우 10)으로 맞춘다. 예전에는 버튼마다 여백을 따로 줘서 높이가 들쭉날쭉했다(녹음 버튼은 크고, 자막 칸 버튼은 작고, 줄 높이만큼 늘어나는 버튼도 있었음).
+- 높이를 고정해야 줄 높이만큼 늘어나지 않는다. 새 버튼은 `UiKit.SmallButton`을 쓰거나 이 두 값을 지정한다. 예외는 자막 줄 앞의 시각 버튼(글 줄에 맞춘 작은 글씨)이다.
+- 한 줄 입력칸(TextBox·PasswordBox·ComboBox)도 `UiKit.FieldHeight`(= 버튼 높이 28, 콤보 안쪽 여백 `UiKit.ComboPadding` — 테마 기본 여백은 글자를 자름)로 맞춘다 — 버튼과 같은 줄(장치 선택·자막 만들기 모델·화자 수)에서 높이가 어긋나지 않게. 자막 줄 안의 화자 선택·글 칸은 줄 글씨에 맞춰 예외.
+- 시험 호스트(`tests/.../PluginUnderTest.cs`)는 설정 창을 따로 만든다 — 플러그인 `SettingsWindow`를 고치면 그쪽 저장·닫기도 같이 맞춘다.
+

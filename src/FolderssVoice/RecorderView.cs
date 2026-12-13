@@ -146,9 +146,10 @@ namespace FolderssVoice
 
             // 1. 장치·모니터링·레벨
             var devRow = new DockPanel { Margin = new Thickness(0, 0, 0, 8), LastChildFill = true };
-            _deviceCombo = UiKit.Id(new ComboBox { MinWidth = 200, MaxWidth = 320, VerticalAlignment = VerticalAlignment.Center }, "DeviceCombo");
+            _deviceCombo = UiKit.Id(new ComboBox { MinWidth = 200, MaxWidth = 320, Height = UiKit.FieldHeight, Padding = UiKit.ComboPadding, VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, "DeviceCombo");
             _deviceCombo.SelectionChanged += (s, e) => OnDeviceChanged();
             var refresh = UiKit.Id(UiKit.SmallButton("↻", "장치 목록 새로 고침"), "DeviceRefreshButton");
+            refresh.Margin = new Thickness(6, 0, 0, 0);      // 장치 칸에 붙지 않게
             refresh.Click += (s, e) => LoadDevices();
             _monitorCheck = UiKit.Id(new CheckBox { Content = "모니터링", IsChecked = _monitorOn, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0),
                 ToolTip = "녹음하지 않을 때도 마이크를 열어 레벨과 주파수를 보여 줍니다. 화면이 보일 때만 열립니다." }, "MonitorCheck");
@@ -257,16 +258,16 @@ namespace FolderssVoice
 
             // 4. 녹음 제어
             var ctrl = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
-            _recordButton = UiKit.Id(new Button { Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 6, 0), ToolTip = "녹음 시작 (Space)" }, "RecordButton");
+            _recordButton = UiKit.Id(new Button { Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(0, 0, 6, 0), ToolTip = "녹음 시작 (Space)" }, "RecordButton");
             var dot = new Ellipse { Width = 10, Height = 10, Fill = new SolidColorBrush(Color.FromRgb(0xE5, 0x48, 0x4D)), Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
             var recContent = new StackPanel { Orientation = Orientation.Horizontal };
             recContent.Children.Add(dot);
             recContent.Children.Add(new TextBlock { Text = "녹음" });
             _recordButton.Content = recContent;
             _recordButton.Click += (s, e) => StartRecording();
-            _pauseButton = UiKit.Id(new Button { Content = "❚❚ 일시정지", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 6, 0), ToolTip = "일시정지 / 재개 (Space). 일시정지한 구간은 파일에 들어가지 않습니다." }, "PauseButton");
+            _pauseButton = UiKit.Id(new Button { Content = "❚❚ 일시정지", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(0, 0, 6, 0), ToolTip = "일시정지 / 재개 (Space). 일시정지한 구간은 파일에 들어가지 않습니다." }, "PauseButton");
             _pauseButton.Click += (s, e) => TogglePause();
-            _stopButton = UiKit.Id(new Button { Content = "■ 중지", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 12, 0), ToolTip = "중지하고 저장 (Ctrl+.)" }, "StopButton");
+            _stopButton = UiKit.Id(new Button { Content = "■ 중지", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(0, 0, 12, 0), ToolTip = "중지하고 저장 (Ctrl+.)" }, "StopButton");
             _stopButton.Click += (s, e) => StopRecording(null);
             _stateText = UiKit.Id(new TextBlock { VerticalAlignment = VerticalAlignment.Center }, "StateText");
             _stateText.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryText");

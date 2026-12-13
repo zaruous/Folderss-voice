@@ -88,7 +88,7 @@ namespace FolderssVoice
             // 제목("자막")은 녹음기 화면의 자막 섹션 머리([실시간 | 녹음 파일])가 맡는다
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
             DockPanel.SetDock(buttons, Dock.Right);
-            _asrCombo = UiKit.Id(new ComboBox { Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, MaxWidth = 230,
+            _asrCombo = UiKit.Id(new ComboBox { Height = UiKit.FieldHeight, Padding = UiKit.ComboPadding, VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, MaxWidth = 230,
                 ToolTip = "받아쓰기 방식. 모델 항목은 이 PC에서만 돌고, '서버' 항목은 설정에서 허용한 서버로 잘라낸 소리를 보냅니다." }, "AsrCombo");
             RefreshAsrChoices();
             _asrCombo.DropDownOpened += (s, e) => RefreshAsrChoices();     // 설정 창에서 서버를 바꿨을 수 있다
@@ -98,7 +98,7 @@ namespace FolderssVoice
                     Save(KeyAsr, chosen.Key);
                 UpdateWhere();
             };
-            _countCombo = UiKit.Id(new ComboBox { Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center,
+            _countCombo = UiKit.Id(new ComboBox { Height = UiKit.FieldHeight, Padding = UiKit.ComboPadding, VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = "말한 사람 수. 알면 정해 주는 쪽이 정확합니다." }, "SpeakerCountCombo");
             _countCombo.Items.Add("화자 수 자동");
             for (int n = 1; n <= DiarizationSettings.MaxSpeakers; n++)
@@ -301,7 +301,7 @@ namespace FolderssVoice
             foreach (var speaker in _transcript.Speakers)
             {
                 var s = speaker;
-                var name = UiKit.Id(new TextBox { Text = s.Name, Width = 92, VerticalAlignment = VerticalAlignment.Center, ToolTip = "이름을 바꾸면 이 화자의 모든 줄에 반영됩니다" }, "SpeakerName_" + s.Id);
+                var name = UiKit.Id(new TextBox { Text = s.Name, Width = 92, Height = UiKit.FieldHeight, VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, ToolTip = "이름을 바꾸면 이 화자의 모든 줄에 반영됩니다" }, "SpeakerName_" + s.Id);
                 Action commit = () =>
                 {
                     if (name.Text.Trim() != s.Name)

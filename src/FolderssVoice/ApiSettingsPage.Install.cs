@@ -105,7 +105,7 @@ namespace FolderssVoice
                 Place(grid, fitBox, row, 3);
 
                 var item = it;
-                it.Button = new Button { Content = "받기", Padding = new Thickness(10, 1, 10, 1), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
+                it.Button = new Button { Content = "받기", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
                 AutomationProperties.SetAutomationId(it.Button, "InstallDownload" + row);
                 ToolTipService.SetShowOnDisabled(it.Button, true);
                 it.Button.Click += (o, e) => DownloadClick(item.Button, item.State, () => ModelCatalog.Missing(LiveCaptionSettings.ModelFolder(_m), item.Files));
@@ -116,9 +116,9 @@ namespace FolderssVoice
             panel.Children.Add(grid);
 
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
-            var open = new Button { Content = "모델 폴더 열기", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 6, 0), ToolTip = offlineTip };
-            var refresh = new Button { Content = "새로 고침", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 6, 0), ToolTip = "모델 폴더에 직접 넣은 파일과 이 PC 사양(여유 메모리·디스크)을 다시 확인합니다." };
-            _benchButton = new Button { Content = "성능 측정", Padding = new Thickness(10, 2, 10, 2),
+            var open = new Button { Content = "모델 폴더 열기", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(0, 0, 6, 0), ToolTip = offlineTip };
+            var refresh = new Button { Content = "새로 고침", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(0, 0, 6, 0), ToolTip = "모델 폴더에 직접 넣은 파일과 이 PC 사양(여유 메모리·디스크)을 다시 확인합니다." };
+            _benchButton = new Button { Content = "성능 측정", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight,
                 ToolTip = BenchTip };
             AutomationProperties.SetAutomationId(open, "InstallOpenFolder");
             AutomationProperties.SetAutomationId(refresh, "InstallRefresh");
@@ -307,12 +307,12 @@ namespace FolderssVoice
             panel.Children.Add(_dockerState);
 
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
-            _dockerStart = new Button { Content = "설치·시작", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 6, 0),
+            _dockerStart = new Button { Content = "설치·시작", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(0, 0, 6, 0),
                 ToolTip = "컨테이너가 없으면 만들고(이미지 받기), 있으면 시작합니다. 서버가 뜨면 large-v3 모델을 받습니다." };
-            _dockerStop = new Button { Content = "중지", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 6, 0), ToolTip = "컨테이너를 멈춥니다(지우지 않음 — 받은 이미지·모델은 그대로)." };
-            _dockerRegister = new Button { Content = "외부 서버에 등록", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 6, 0),
+            _dockerStop = new Button { Content = "중지", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(0, 0, 6, 0), ToolTip = "컨테이너를 멈춥니다(지우지 않음 — 받은 이미지·모델은 그대로)." };
+            _dockerRegister = new Button { Content = "외부 서버에 등록", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(0, 0, 6, 0),
                 ToolTip = "[외부 서버] 목록에 '" + SpeachesServer.ServerName + "'(" + SpeachesServer.BaseUrl + ", " + SpeachesServer.ModelId + ", 전송 허용)을 바로 추가합니다." };
-            _dockerCheck = new Button { Content = "상태 확인", Padding = new Thickness(10, 2, 10, 2) };
+            _dockerCheck = new Button { Content = "상태 확인", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight };
             AutomationProperties.SetAutomationId(_dockerStart, "InstallDockerStart");
             AutomationProperties.SetAutomationId(_dockerStop, "InstallDockerStop");
             AutomationProperties.SetAutomationId(_dockerRegister, "InstallDockerRegister");

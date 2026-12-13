@@ -237,7 +237,7 @@ namespace FolderssVoice
             _thresholdText.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
             AutomationProperties.SetAutomationId(_thresholdText, "DiarizationThresholdText");
             Place(row, _thresholdText, 0, 1);
-            _thresholdReset = new Button { Content = "기본값으로", Padding = new Thickness(10, 1, 10, 1), VerticalAlignment = VerticalAlignment.Center,
+            _thresholdReset = new Button { Content = "기본값으로", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = "문턱값 " + DiarizationSettings.Format(DiarizationSettings.DefaultThreshold) + "으로 되돌립니다." };
             AutomationProperties.SetAutomationId(_thresholdReset, "DiarizationThresholdReset");
             Place(row, _thresholdReset, 0, 2);
@@ -317,7 +317,7 @@ namespace FolderssVoice
         {
             _contextLabel = Label("서버 엔진 문맥 (앞 글 개수)");
             panel.Children.Add(_contextLabel);
-            _context = new ComboBox { Width = 200, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 2) };
+            _context = new ComboBox { Height = UiKit.FieldHeight, Padding = UiKit.ComboPadding, VerticalContentAlignment = VerticalAlignment.Center, Width = 200, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 2) };
             AutomationProperties.SetAutomationId(_context, "LiveCaptionContext");
             _context.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
             for (int n = 0; n <= LiveCaptioner.MaxContextCaptions; n++)
@@ -368,9 +368,9 @@ namespace FolderssVoice
             panel.Children.Add(_serverList);
 
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
-            var add = new Button { Content = "추가", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 6, 0) };
-            _serverRemove = new Button { Content = "삭제", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 6, 0), ToolTip = "목록에서 뺍니다(저장해야 적용)." };
-            _serverTest = new Button { Content = "테스트", Padding = new Thickness(10, 2, 10, 2),
+            var add = new Button { Content = "추가", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(0, 0, 6, 0) };
+            _serverRemove = new Button { Content = "삭제", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(0, 0, 6, 0), ToolTip = "목록에서 뺍니다(저장해야 적용)." };
+            _serverTest = new Button { Content = "테스트", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight,
                 ToolTip = "고른 서버에 무음 1초를 보내 응답을 확인합니다(전송 허용이 켜져 있어야 함, 마이크 소리는 보내지 않음)." };
             AutomationProperties.SetAutomationId(add, "ApiServerAdd");
             AutomationProperties.SetAutomationId(_serverRemove, "ApiServerRemove");
@@ -392,7 +392,7 @@ namespace FolderssVoice
             _url = Field(_serverEditor, "서버 주소", "", "ApiUrl", "예: http://서버:11800/v1 (/audio/transcriptions를 붙여 요청)");
             _model = Field(_serverEditor, "모델 이름 (비우면 whisper-1)", "", "ApiModel", "요청의 model 필드로 보냅니다");
             _serverEditor.Children.Add(Label("API 키 (필요 없는 서버면 비움)"));
-            _key = new PasswordBox { Margin = new Thickness(0, 2, 0, 2) };
+            _key = new PasswordBox { Margin = new Thickness(0, 2, 0, 2), Height = UiKit.FieldHeight, Padding = new Thickness(6, 0, 6, 0), VerticalContentAlignment = VerticalAlignment.Center };
             _key.SetResourceReference(Control.BackgroundProperty, "ControlBackground");
             _key.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
             _key.SetResourceReference(Control.BorderBrushProperty, "BorderBrush");
@@ -554,15 +554,15 @@ namespace FolderssVoice
             panel.Children.Add(Note("말이 끝나면 다시 받아써 약 1초 뒤 고칩니다(메모리·CPU 더 씀).", "시험에서 글자 오류 18% → 10%."));
 
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
-            _download = new Button { Content = "필요한 모델 모두 받기", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 6, 0) };
+            _download = new Button { Content = "필요한 모델 모두 받기", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(0, 0, 6, 0) };
             AutomationProperties.SetAutomationId(_download, "LiveCaptionDownloadModel");
             _download.Click += (o, e) => DownloadClick(_download, _modelState,
                 () => LiveCaptionSettings.MissingFor(LiveCaptionSettings.ModelFolder(_m), SelectedEngine, SelectedRefine));
-            _openModels = new Button { Content = "모델 폴더 열기", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(6, 0, 0, 0),
+            _openModels = new Button { Content = "모델 폴더 열기", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(6, 0, 0, 0),
                 ToolTip = "인터넷이 막힌 PC는 다른 PC에서 받은 모델 파일을 넣으세요(파일 이름이 같아야 함)." };
             AutomationProperties.SetAutomationId(_openModels, "LiveCaptionOpenModels");
             _openModels.Click += (o, e) => OpenModelFolder(_testResult);
-            _test = new Button { Content = "테스트", Padding = new Thickness(10, 2, 10, 2),
+            _test = new Button { Content = "테스트", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight,
                 ToolTip = "고른 엔진이 동작하는지 확인합니다(마이크는 쓰지 않음).\n이 PC: 모델을 올려 봄 / 서버: 무음 1초를 보내 응답 확인 / Windows: 설치된 언어 확인" };
             AutomationProperties.SetAutomationId(_test, "LiveCaptionTest");
             _test.Click += (o, e) => { if (_testing == null) RunTest(); else _testing.Cancel(); };
@@ -587,7 +587,7 @@ namespace FolderssVoice
 
         private ComboBox Combo(string id, double width)
         {
-            var c = new ComboBox { Width = width, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 2) };
+            var c = new ComboBox { Height = UiKit.FieldHeight, Padding = UiKit.ComboPadding, VerticalContentAlignment = VerticalAlignment.Center, Width = width, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 2) };
             AutomationProperties.SetAutomationId(c, id);
             c.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
             return c;
@@ -669,7 +669,7 @@ namespace FolderssVoice
             var st = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
             st.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryText");
             AutomationProperties.SetAutomationId(st, stateId);
-            var bt = new Button { Content = "받기", Padding = new Thickness(10, 1, 10, 1) };
+            var bt = new Button { Content = "받기", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight };
             AutomationProperties.SetAutomationId(bt, buttonId);
             bt.Click += (o, e) => DownloadClick(bt, st, missing);
             row.Children.Add(st);
@@ -852,7 +852,7 @@ namespace FolderssVoice
         private static TextBox Field(Panel host, string label, string value, string id, string hint)
         {
             host.Children.Add(Label(label));
-            var box = new TextBox { Text = value ?? "", Margin = new Thickness(0, 2, 0, 2) };
+            var box = new TextBox { Text = value ?? "", Margin = new Thickness(0, 2, 0, 2), Height = UiKit.FieldHeight, Padding = new Thickness(6, 0, 6, 0), VerticalContentAlignment = VerticalAlignment.Center };
             box.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
             box.SetResourceReference(Control.BackgroundProperty, "ControlBackground");
             box.SetResourceReference(Control.BorderBrushProperty, "BorderBrush");
