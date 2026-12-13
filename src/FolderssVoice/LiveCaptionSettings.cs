@@ -42,8 +42,8 @@ namespace FolderssVoice
 
         public static string RefineLabel(string key)
         {
-            return key == ModelCatalog.WhisperSmall.Key ? "Whisper small"
-                : key == ModelCatalog.SenseVoice.Key ? "SenseVoice (라이선스 확인 필요)"
+            return key == ModelCatalog.WhisperSmall.Key ? "Whisper small (OpenAI)"
+                : key == ModelCatalog.SenseVoice.Key ? "SenseVoice (Alibaba, 라이선스 확인 필요)"
                 : "보정 없음";
         }
 
@@ -56,6 +56,9 @@ namespace FolderssVoice
             return model != null && ModelCatalog.Missing(ModelFolder(m), model.Files).Count == 0 ? model : null;
         }
 
+        /// <summary>이 PC 엔진(sherpa-onnx 실행기)이 1단계로 돌리는 받아쓰기 모델 이름 — 엔진 이름과 구분해 보인다.</summary>
+        public const string LocalModelLabel = "한국어 스트리밍 Zipformer (k2-fsa, KsponSpeech 학습, 142MB)";
+
         public static string EngineLabel(IPluginManager m, string engine)
         {
             switch (engine)
@@ -64,7 +67,7 @@ namespace FolderssVoice
                     var api = ApiSettings.Load(m);
                     return "서버: " + (api.Usable ? api.DisplayName : "외부 인식 서버");
                 case EngineWindows: return "Windows 음성 인식";
-                default: return "이 PC: 한국어 스트리밍";
+                default: return "이 PC (sherpa-onnx)";
             }
         }
 
@@ -87,7 +90,7 @@ namespace FolderssVoice
                     var missing = LocalLiveEngine.MissingModels(ModelFolder(m));
                     needsModel = missing.Count > 0;
                     return missing.Count == 0 ? null
-                        : "이 PC 한국어 모델(" + Math.Max(1, missing.Sum(f => f.Size) / 1048576) + "MB)이 없습니다 — 설정 > 녹음기 > 실시간 자막에서 [모델 받기]를 누르세요.";
+                        : "이 PC 받아쓰기 모델(한국어 스트리밍 Zipformer, " + Math.Max(1, missing.Sum(f => f.Size) / 1048576) + "MB)이 없습니다 — 설정 > 녹음기 > 실시간 자막에서 모델 옆 [받기]를 누르세요.";
             }
         }
 
@@ -134,7 +137,7 @@ namespace FolderssVoice
             string folder = ModelFolder(m);
             var missing = LocalLiveEngine.MissingModels(folder);
             if (missing.Count > 0)
-                return "실패: 이 PC 한국어 모델이 없습니다. [모델 받기]를 누르세요.";
+                return "실패: 받아쓰기 모델(한국어 스트리밍 Zipformer)이 없습니다. 모델 옆 [받기]를 누르세요.";
             var refine = RefineModelOf(refineKey);
             bool refineMissing = refine != null && ModelCatalog.Missing(folder, refine.Files).Count > 0;
             string exe = TranscribeJob.WorkerPath(m.PluginDirectory);
@@ -236,11 +239,11 @@ namespace FolderssVoice
                     return "실패: 작업 프로세스가 오류로 끝났습니다(종료 코드 " + p.ExitCode + "). " + last;
                 }
             }
-            var sb = new StringBuilder("정상: 이 PC 한국어 스트리밍 모델을 " + readyAt.ToString("0.0", CultureInfo.InvariantCulture) + "초에 올렸습니다.");
+            var sb = new StringBuilder("정상: 이 PC(sherpa-onnx)가 받아쓰기 모델(한국어 스트리밍 Zipformer)을 " + readyAt.ToString("0.0", CultureInfo.InvariantCulture) + "초에 올렸습니다.");
             if (refine == null)
                 sb.Append(" 보정 없음.");
             else if (refineMissing)
-                sb.Append(" 보정(" + RefineLabel(refineKey) + ") 모델이 없어 보정 없이 동작합니다 — [모델 받기]로 받을 수 있습니다.");
+                sb.Append(" 보정(" + RefineLabel(refineKey) + ") 모델이 없어 보정 없이 동작합니다 — 보정 모델 옆 [받기]로 받을 수 있습니다.");
             else if (refineLoaded != null)
                 sb.Append(" 보정(" + RefineLabel(refineKey) + ")도 " + (double.TryParse(refineLoaded, NumberStyles.Float, CultureInfo.InvariantCulture, out var ms) ? (ms / 1000).ToString("0.0", CultureInfo.InvariantCulture) + "초에 " : "") + "올렸습니다.");
             else

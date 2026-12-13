@@ -78,9 +78,7 @@ namespace FolderssVoice
             RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-            var title = new TextBlock { Text = "자막", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-            DockPanel.SetDock(title, Dock.Left);
-            head.Children.Add(title);
+            // 제목("자막")은 녹음기 화면의 자막 섹션 머리([실시간 | 녹음 파일])가 맡는다
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
             DockPanel.SetDock(buttons, Dock.Right);
             _asrCombo = Id(new ComboBox { Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, MaxWidth = 230,
@@ -150,7 +148,7 @@ namespace FolderssVoice
             _list.SetResourceReference(Control.BorderBrushProperty, "BorderBrush");
             SetRow(_list, 4);
             Children.Add(_list);
-            _hint = Id(new TextBlock { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16), IsHitTestVisible = false }, "TranscriptHint");
+            _hint = Id(new TextBlock { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Left, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6, 6, 6, 6), IsHitTestVisible = false }, "TranscriptHint");
             _hint.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryText");
             SetRow(_hint, 4);
             Children.Add(_hint);
@@ -193,6 +191,14 @@ namespace FolderssVoice
         // ───────────────────────── 파일 고르기·표시 ─────────────────────────
 
         /// <summary>고른 녹음이 바뀜. null이면(선택 없음·녹음 중) 안내만 보인다.</summary>
+        /// <summary>실시간 자막(.live.txt)이 바뀜: 지금 그 녹음의 실시간 자막을 보고 있으면(화자별 자막 없음) 다시 읽는다.</summary>
+        public void RefreshLive(string wavPath)
+        {
+            if (_file == null || Busy || !string.Equals(_file.Path, wavPath, StringComparison.OrdinalIgnoreCase) || File.Exists(Transcript.SidecarPath(_file.Path)))
+                return;
+            SetFile(_file);
+        }
+
         public void SetFile(RecordingInfo file)
         {
             _file = file;
@@ -211,6 +217,27 @@ namespace FolderssVoice
                     catch (Exception ex)
                     {
                         _status("자막 파일을 읽지 못했습니다: " + ex.Message);
+                    }
+                }
+                else
+                {
+                    // 화자별 자막이 없으면 녹음 중에 받아쓴 실시간 자막(.live.txt)을 보인다(화자 구분 없음, 저장하지 않음)
+                    string live = file.Path + LiveCaptionText.Suffix;
+                    try
+                    {
+                        if (File.Exists(live))
+                        {
+                            var lines = LiveCaptionText.Parse(File.ReadAllText(live, System.Text.Encoding.UTF8));
+                            if (lines.Count > 0)
+                            {
+                                _transcript = LiveCaptionText.ToTranscript(lines, file.Duration.TotalSeconds);
+                                _fileText.Text = file.Name + "  · 실시간 자막(녹음 중 받아쓴 글, 화자 구분 없음) — [자막 만들기]로 화자별 자막을 만들 수 있습니다";
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _status("실시간 자막 파일을 읽지 못했습니다: " + ex.Message);
                     }
                 }
             }

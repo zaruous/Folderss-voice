@@ -77,6 +77,9 @@ namespace FolderssVoice
         /// <summary>지금 소리를 받는 실시간 자막(없으면 null). 캡처 스레드에서 읽는다.</summary>
         public ILiveCaptionEngine Current { get { return Volatile.Read(ref _live); } }
 
+        /// <summary>스위치가 켜져 있음(엔진이 실제로 도는지는 <see cref="Current"/>).</summary>
+        public bool IsOn { get { return _toggle.IsChecked == true; } }
+
         private string ModelFolder { get { return LiveCaptionSettings.ModelFolder(_m); } }
 
         private void Build()
@@ -225,6 +228,9 @@ namespace FolderssVoice
                 _status(key == EngineLocal ? "실시간 자막을 껐습니다." : "실시간 자막을 껐습니다. 더는 소리를 보내지 않습니다.");
             Changed?.Invoke();
         }
+
+        /// <summary>녹음 옆 .live.txt를 새로 썼다(새 줄·보정) — 인자는 녹음 경로. 녹음 파일 탭이 그 녹음을 보고 있으면 다시 읽는다.</summary>
+        public event Action<string> RecordingCaptionsSaved;
 
         /// <summary>스위치·엔진이 바뀜 — 화면이 <see cref="Update"/>를 다시 부른다.</summary>
         public event Action Changed;
@@ -421,6 +427,7 @@ namespace FolderssVoice
                 string temp = path + ".tmp";
                 File.WriteAllText(temp, LiveCaptionText.Format(list), new UTF8Encoding(true));
                 File.Move(temp, path, true);
+                RecordingCaptionsSaved?.Invoke(caption.RecordingPath);
             }
             catch (Exception ex)
             {

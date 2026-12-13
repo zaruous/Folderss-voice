@@ -97,6 +97,66 @@ namespace FolderssVoice.UiTests
         }
 
         /// <summary>
+        /// 파일 목록 키보드: F2 = 줄 안에서 이름 바꾸기(Enter 적용, 동반 .live.txt도 함께), Esc = 취소, Ctrl+C = 이름 복사.
+        /// 우클릭 메뉴 항목. (Del은 확인 창이 모달이라 여기서 누르지 않는다.)
+        /// </summary>
+        [UiFact]
+        public async Task FileList_F2Rename_Esc_CopyName_Menu()
+        {
+            var ui = UiThread.Instance;
+            var plugin = PluginUnderTest.Load(ui);
+            string folder = Path.Combine(plugin.Root, "recordings-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            WriteWav(Path.Combine(folder, "first.wav"), 8000, dataBytes: 16000, declared: 16000);
+            File.WriteAllText(Path.Combine(folder, "first.wav.live.txt"), "[00:00:00.5] 안녕\r\n");
+            plugin.Manager.SetSetting("monitor", "false");
+            plugin.Manager.SetSetting("folder", folder);
+            var window = ui.Run(() => plugin.OpenView());
+            try
+            {
+                var list = await ui.WaitFor(() => Ui.ById<ListBox>(window, "FileList"), Wait, "파일 목록");
+                await ui.WaitUntil(() => list.Items.Count == 1, Wait, "파일 하나");
+                ui.Run(() =>
+                {
+                    Ui.Select(list, 0);
+                    var item = (ListBoxItem)list.Items[0];
+                    // Esc는 취소
+                    Assert.True(Ui.Press(item, Key.F2));
+                    var box = Ui.ById<TextBox>(window, "RenameBox");
+                    Assert.Equal("first", box.Text);
+                    Assert.True(Ui.Press(box, Key.Escape));
+                    Assert.Null(Ui.ById<TextBox>(window, "RenameBox"));
+                    // F2 → 새 이름 → Enter
+                    Assert.True(Ui.Press(item, Key.F2));
+                    box = Ui.ById<TextBox>(window, "RenameBox");
+                    box.Text = "회의 메모";
+                    _out.WriteLine("캡처: " + Ui.Snap(window, plugin.ShotFolder, "file-rename"));
+                    Assert.True(Ui.Press(box, Key.Enter));
+                });
+                await ui.WaitUntil(() => File.Exists(Path.Combine(folder, "회의 메모.wav")), Wait, "이름 바뀜");
+                Assert.True(File.Exists(Path.Combine(folder, "회의 메모.wav.live.txt")));
+                Assert.False(File.Exists(Path.Combine(folder, "first.wav")));
+                await ui.WaitUntil(() => list.SelectedItem is ListBoxItem i && i.ToolTip as string == Path.Combine(folder, "회의 메모.wav"), Wait, "바뀐 파일 선택 유지");
+                ui.Run(() =>
+                {
+                    Assert.True(Ui.Press((ListBoxItem)list.SelectedItem, Key.C, ModifierKeys.Control));
+                    string status = Ui.ById<TextBlock>(window, "StatusText").Text;
+                    _out.WriteLine("상태: " + status);
+                    // 숨은 데스크톱에서는 클립보드를 못 열 수 있다 — 그때는 실패를 알리는 문구
+                    Assert.True(status.Contains("회의 메모.wav") || status.StartsWith("클립보드에 복사하지 못했습니다"), status);
+                    var menu = Ui.ContextMenu(list, null);
+                    foreach (var h in new[] { "이름 바꾸기", "이름 복사", "경로 복사", "탐색기에서 보기", "볼륨 맞추기", "휴지통으로 옮기기" })
+                        Assert.Contains(menu, m => m.StartsWith(h));
+                });
+                Assert.Empty(ui.TakeErrors());
+            }
+            finally
+            {
+                ui.Run(() => Ui.Close(window));
+            }
+        }
+
+        /// <summary>
         /// 자막(사이드카)이 있는 녹음을 고르면 화자·줄이 보이고, 화자 이름을 바꾸면 그 화자의 모든 줄에 반영되어 저장된다.
         /// [잘라내기]는 그 화자 구간만 이어 붙인 새 WAV를 만든다. 인식 모델·작업 프로세스 없이 도는 부분만 본다.
         /// </summary>
@@ -287,6 +347,51 @@ namespace FolderssVoice.UiTests
         }
 
         /// <summary>
+        /// 시각화는 한 그림(스펙트로그램·지금 스펙트럼·파형)이고 고르는 라디오 버튼은 없다. 옆에 마이크 상태(종합 + 게이지 4개)가 있고,
+        /// 모니터링이 꺼져 있으면 "꺼짐"(값은 —). 종합은 아주좋음·좋음·보통·나쁨·아주나쁨 + 원인 항목만.
+        /// </summary>
+        [UiFact]
+        public async Task Recorder_ShowsMicHealthPanel_OneCombinedViz()
+        {
+            var ui = UiThread.Instance;
+            var plugin = PluginUnderTest.Load(ui);
+            plugin.Manager.SetSetting("monitor", "false");
+            Window window = null;
+            try
+            {
+                window = ui.Run(() => plugin.OpenView());
+                var overall = await ui.WaitFor(() => Ui.ById<TextBlock>(window, "MicHealthOverall"), Wait, "마이크 상태");
+                ui.Run(() =>
+                {
+                    Assert.Null(Ui.ById<RadioButton>(window, "VizSpectrogram"));
+                    Assert.Null(Ui.ById<RadioButton>(window, "VizWave"));
+                    Assert.Equal("꺼짐", overall.Text);
+                    foreach (var id in new[] { "MicHealthSpeech", "MicHealthTilt", "MicHealthNoise", "MicHealthSnr" })
+                        Assert.Equal("—", Ui.ById<TextBlock>(window, id).Text);
+                    // 마이크 볼륨(Windows)·자동 맞춤·파일 볼륨 맞추기
+                    Assert.NotNull(Ui.ById<Slider>(window, "MicVolumeSlider"));
+                    Assert.NotNull(Ui.ById<TextBlock>(window, "MicVolumeText"));
+                    Assert.Equal("자동 맞춤", Ui.ById<Button>(window, "AutoLevelButton").Content);
+                    Assert.False(Ui.ById<Button>(window, "NormalizeButton").IsEnabled);     // 고른 녹음이 없음
+                    // 자막은 한 섹션: [실시간 | 녹음 파일] 중 하나만 보인다
+                    var liveTab = Ui.ById<RadioButton>(window, "CaptionTabLive");
+                    var fileTab = Ui.ById<RadioButton>(window, "CaptionTabFile");
+                    liveTab.IsChecked = true;
+                    Assert.True(Ui.ById<CheckBox>(window, "LiveCaptionToggle").IsVisible);
+                    fileTab.IsChecked = true;
+                    Assert.False(Ui.ById<CheckBox>(window, "LiveCaptionToggle").IsVisible);
+                });
+                _out.WriteLine("캡처: " + ui.Run(() => Ui.Snap(window, plugin.ShotFolder, "mic-health")));
+                Assert.Empty(ui.TakeErrors());
+            }
+            finally
+            {
+                ui.Run(() => Ui.Close(window));
+                plugin.Manager.SetSetting("monitor", null);
+            }
+        }
+
+        /// <summary>
         /// 실시간 자막 기본 엔진은 이 PC(허용 불필요). 화면에는 스위치만 있고 엔진·보정·[모델 받기]·[테스트]는 설정 탭에 있다.
         /// 모델이 없으면 스위치가 꺼진 채(툴팁에 설정 안내) 설정 탭에 [모델 받기]가 보이고(누르지는 않음 — 실제로 내려받음),
         /// 저장해 둔 "켜짐"은 지우지 않는다(허용 문제가 아니므로). 모델 파일이 생기면 스위치를 켤 수 있다.
@@ -331,6 +436,10 @@ namespace FolderssVoice.UiTests
                     Assert.True(Ui.ById<Button>(window, "LiveCaptionDownloadModel").IsVisible);
                     Assert.True(Ui.ById<Button>(window, "LiveCaptionTest").IsVisible);
                     Assert.Contains("ko-streaming", Ui.ById<TextBlock>(window, "LiveCaptionModelState").Text);
+                    Assert.True(Ui.ById<Button>(window, "LiveCaptionDownloadBase").IsVisible);        // 모델마다 [받기]
+                    Assert.True(Ui.ById<Button>(window, "LiveCaptionDownloadRefine").IsVisible);
+                    Assert.Contains("없음", Ui.ById<TextBlock>(window, "LiveCaptionBaseState").Text);
+                    Assert.True(Ui.ById<Button>(window, "LiveCaptionOpenModels").IsVisible);          // 오프라인 설치용
                 });
                 ui.Run(() => Ui.Close(window));
 
@@ -358,10 +467,14 @@ namespace FolderssVoice.UiTests
                     var state = Ui.ById<TextBlock>(window, "LiveCaptionModelState");
                     Assert.Contains("whisper-small", state.Text);
                     Assert.DoesNotContain("ko-streaming", state.Text);
+                    Assert.False(Ui.ById<Button>(window, "LiveCaptionDownloadBase").IsVisible);       // 받아쓰기 모델은 받아 둠
+                    Assert.Contains("받아 둠", Ui.ById<TextBlock>(window, "LiveCaptionBaseState").Text);
+                    Assert.True(Ui.ById<Button>(window, "LiveCaptionDownloadRefine").IsVisible);
                     var refine = Ui.ById<ComboBox>(window, "LiveCaptionRefine");
                     refine.SelectedIndex = 0;       // 보정 없음
                     Assert.Contains("준비됨", state.Text);
                     Assert.False(Ui.ById<Button>(window, "LiveCaptionDownloadModel").IsVisible);
+                    Assert.False(Ui.ById<Button>(window, "LiveCaptionDownloadRefine").IsVisible);
                 });
                 Assert.Empty(ui.TakeErrors());
             }
