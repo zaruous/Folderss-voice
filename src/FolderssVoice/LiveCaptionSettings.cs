@@ -21,7 +21,7 @@ namespace FolderssVoice
     internal static class LiveCaptionSettings
     {
         public const string EngineLocal = "local", EngineServer = "server", EngineWindows = "windows";
-        public const string RefineNone = "none";
+        public const string RefineNone = ModelCatalog.RefineNone;
 
         public static string ModelFolder(IPluginManager m) { return Path.Combine(m.DataDirectory, "models"); }
 
@@ -37,16 +37,15 @@ namespace FolderssVoice
         /// <summary>고른 보정 키(기본 Whisper small).</summary>
         public static string RefineKey(IPluginManager m)
         {
-            string r = Get(m, LiveCaptionPanel.KeyRefine);
-            return r == RefineNone || RefineModels.Any(x => x.Key == r) ? r : ModelCatalog.WhisperSmall.Key;
+            return ModelCatalog.NormalizeRefineKey(Get(m, LiveCaptionPanel.KeyRefine));     // 예전 값 sensevoice → Whisper small
         }
 
-        public static readonly AsrModel[] RefineModels = { ModelCatalog.WhisperSmall, ModelCatalog.SenseVoice };
+        /// <summary>보정 모델은 Whisper small만(SenseVoice는 2026-12-13 제거, Whisper large-v3는 CPU로 너무 느려 넣지 않음).</summary>
+        public static readonly AsrModel[] RefineModels = { ModelCatalog.WhisperSmall };
 
         public static string RefineLabel(string key)
         {
             return key == ModelCatalog.WhisperSmall.Key ? "Whisper small (OpenAI)"
-                : key == ModelCatalog.SenseVoice.Key ? "SenseVoice (Alibaba, 라이선스 확인 필요)"
                 : "보정 없음";
         }
 
@@ -81,7 +80,7 @@ namespace FolderssVoice
         public static string LocalLanguageReason(string language)
         {
             return ContentLanguage.IsKorean(language) ? null
-                : "이 PC 엔진(한국어 스트리밍 Zipformer)은 한국어 전용입니다(콘텐츠 언어: " + ContentLanguage.Label(language) + ") — 설정 > 녹음기 > 언어를 한국어로 두거나 엔진을 서버로 바꾸세요.";
+                : "이 PC 엔진은 한국어 전용입니다 — 언어를 한국어로 두거나 서버 엔진을 쓰세요.";
         }
 
         /// <summary>
@@ -162,7 +161,7 @@ namespace FolderssVoice
             string folder = ModelFolder(m);
             var missing = LocalLiveEngine.MissingModels(folder);
             if (missing.Count > 0)
-                return "실패: 받아쓰기 모델(한국어 스트리밍 Zipformer)이 없습니다. 모델 옆 [받기]를 누르세요.";
+                return "실패: 받아쓰기 모델이 없습니다 — 모델 옆 [받기]를 누르세요.";
             var refine = RefineModelOf(refineKey);
             bool refineMissing = refine != null && ModelCatalog.Missing(folder, refine.Files).Count > 0;
             string exe = TranscribeJob.WorkerPath(m.PluginDirectory);
@@ -266,15 +265,15 @@ namespace FolderssVoice
                     return "실패: 작업 프로세스가 오류로 끝났습니다(종료 코드 " + p.ExitCode + "). " + last;
                 }
             }
-            var sb = new StringBuilder("정상: 이 PC(sherpa-onnx)가 받아쓰기 모델(한국어 스트리밍 Zipformer)을 " + readyAt.ToString("0.0", CultureInfo.InvariantCulture) + "초에 올렸습니다.");
+            var sb = new StringBuilder("정상: 받아쓰기 모델 " + readyAt.ToString("0.0", CultureInfo.InvariantCulture) + "초에 올림");
             if (refine == null)
-                sb.Append(" 보정 없음.");
+                sb.Append(" · 보정 없음.");
             else if (refineMissing)
-                sb.Append(" 보정(" + RefineLabel(refineKey) + ") 모델이 없어 보정 없이 동작합니다 — 보정 모델 옆 [받기]로 받을 수 있습니다.");
+                sb.Append(" · 보정 모델이 없어 보정 없이 동작합니다.");
             else if (refineLoaded != null)
-                sb.Append(" 보정(" + RefineLabel(refineKey) + ")도 " + (double.TryParse(refineLoaded, NumberStyles.Float, CultureInfo.InvariantCulture, out var ms) ? (ms / 1000).ToString("0.0", CultureInfo.InvariantCulture) + "초에 " : "") + "올렸습니다.");
+                sb.Append(" · 보정도 " + (double.TryParse(refineLoaded, NumberStyles.Float, CultureInfo.InvariantCulture, out var ms) ? (ms / 1000).ToString("0.0", CultureInfo.InvariantCulture) + "초에 " : "") + "올림.");
             else
-                sb.Append(" 그러나 보정(" + RefineLabel(refineKey) + ") 모델을 올리지 못했습니다" + (error != null ? ": " + error : "") + " — 보정 없이 동작합니다.");
+                sb.Append(" · 보정을 올리지 못해 보정 없이 동작합니다" + (error != null ? ": " + error : "."));
             return sb.ToString();
         }
 
@@ -285,15 +284,15 @@ namespace FolderssVoice
             if (api.Endpoint == null)
                 return "실패: 서버 주소가 올바르지 않습니다.";
             if (!api.Allowed)
-                return "전송 허용을 켜면 테스트할 수 있습니다(무음 1초를 보냅니다 — 마이크 소리는 보내지 않음).";
+                return "전송 허용을 켜야 테스트합니다(무음 1초만 보냄).";
             var watch = Stopwatch.StartNew();
             try
             {
                 using (var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) })
                 {
                     string text = await new OpenAiTranscriber(http, api.Endpoint, api.Model, ContentLanguage.ForServer(language), api.ApiKey).RecognizeAsync(new float[16000], 16000, cancel).ConfigureAwait(false);
-                    return "정상: " + ApiEndpoint.HostOf(api.Endpoint) + "가 " + watch.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + "초에 응답했습니다"
-                        + (string.IsNullOrWhiteSpace(text) ? "." : " (무음에 대한 글: \"" + text.Trim() + "\" — 짧은 소리에서 말을 지어내는 서버일 수 있습니다).");
+                    return "정상: " + ApiEndpoint.HostOf(api.Endpoint) + " " + watch.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + "초에 응답"
+                        + (string.IsNullOrWhiteSpace(text) ? "." : " (무음에 \"" + text.Trim() + "\" — 말을 지어내는 서버일 수 있음).");
                 }
             }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested)
@@ -317,11 +316,10 @@ namespace FolderssVoice
                     return "실패: " + result.Text;
                 var items = result.Items ?? new List<DictationLanguage>();
                 if (items.Count == 0)
-                    return "실패: 이 PC에 받아쓰기용 음성 인식 언어가 없습니다(Windows 설정 > 시간 및 언어 > 음성).";
+                    return "실패: 받아쓰기 언어가 없습니다(Windows 설정 > 시간 및 언어 > 음성).";
                 bool korean = items.Any(l => string.Equals(l.Tag, "ko-KR", StringComparison.OrdinalIgnoreCase));
                 return "정상: 설치된 언어 " + string.Join(", ", items.Select(l => l.ToString()))
-                    + (korean ? "." : " — 한국어가 없어 한국어 받아쓰기는 '이 PC' 엔진을 쓰세요.")
-                    + " 실제 인식에는 Windows 설정 > 개인 정보 > 음성의 '온라인 음성 인식'도 켜져 있어야 합니다.";
+                    + (korean ? "." : " (한국어는 '이 PC' 엔진).");
             }
             catch (OperationCanceledException)
             {

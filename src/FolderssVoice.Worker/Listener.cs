@@ -12,7 +12,7 @@ namespace FolderssVoice.Worker
 {
     /// <summary>
     /// 받아쓰기(이 PC, 스트리밍): FolderssVoice.Worker listen --rate 48000 --encoder e.onnx --decoder d.onnx --joiner j.onnx --tokens t.txt [--threads N] [--end-silence 초]
-    ///   [--second whisper|sensevoice --second-model 파일[;파일] --second-tokens t.txt [--lang ko]] [--agc 0] [--trace 1]
+    ///   [--second whisper --second-model 파일[;파일] --second-tokens t.txt [--lang ko]] [--agc 0] [--trace 1]
     /// 표준 입력: 모노 float32(리틀 엔디언) 샘플이 --rate로 계속 들어온다. 입력이 닫히면 남은 말을 확정하고 끝낸다.
     /// 표준 출력: 한 줄에 <see cref="DictationMessage"/> JSON 하나 — ready, partial(말하는 중), final(말 끝 확정, id, start·end: 입력 소리 기준 초),
     /// revise(2단계: --second를 주면 확정된 말 덩어리의 소리를 그 모델로 다시 받아써 같은 id의 글을 바꾼다), error.
@@ -251,7 +251,7 @@ namespace FolderssVoice.Worker
         }
 
         /// <summary>
-        /// 2단계: 확정된 말 덩어리의 소리를 비스트리밍 모델(Whisper·SenseVoice)로 다시 받아쓴다. 따로 스레드에서 돌아 스트리밍을 막지 않는다.
+        /// 2단계: 확정된 말 덩어리의 소리를 비스트리밍 모델(Whisper)로 다시 받아쓴다. 따로 스레드에서 돌아 스트리밍을 막지 않는다.
         /// 밀리면(대기 3개 넘음) 오래된 것부터 건너뛴다 — 그 덩어리는 1단계 글이 그대로 남는다(실시간성 우선).
         /// 모델이 없는 말을 지어내는 경우(아주 짧은 소리, 길이가 1단계와 크게 다름)는 바꾸지 않는다.
         /// </summary>

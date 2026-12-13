@@ -490,6 +490,7 @@ Windows에서 확인할 것:
 - **서버 엔진 문맥**: 설정 이름을 "서버 엔진 문맥 (앞 글 개수)"로 바꾸고 엔진이 서버가 아니면 흐리게(이 PC·Windows 엔진은 문맥을 쓰지 않는다).
 - **설정의 모델 줄**: 엔진 → 받아쓰기 모델(1단계, 고정 표시) → 보정 모델(2단계, 선택) 순. 모델마다 상태("✓ 받아 둠 (142MB)" / "없음 — …MB")와 없을 때만 [받기], 아래에 [필요한 모델 모두 받기]·[테스트]·[모델 폴더 열기]. 받는 중에는 누른 버튼만 [받기 취소]가 되고 진행률은 그 줄에 쓴다. 다른 사용자 PC에는 모델이 없으므로(플러그인에 넣지 않음 — 수백 MB) 이 줄이 처음 설치 안내 역할을 한다.
 - **화면은 스위치만**: 엔진·보정·모델 받기·연결 테스트는 설정 > 녹음기 > 실시간 자막(`LiveCaptionSettings` — 설정값 읽기, 켤 수 없는 이유, 받을 파일, 테스트). 화면(`LiveCaptionPanel`)은 2초마다 설정을 다시 읽어 스위치를 맞추고, 돌고 있는 엔진+보정이 설정과 다르면 다시 시작한다. 시험 호스트 화면 모드는 녹음기 창 위 [⚙ 녹음기 설정] 버튼으로 Folderss 설정 창 대신 녹음기 설정 창을 연다.
+- **설정 창 설명은 한 줄(2026-12-13, 사용자 요청)**: 녹음기 설정 탭의 설명(`Note`)·상태·결과 글은 창 폭(약 560px)에 한 줄로 쓰고, 자세한 내용(파일 이름·수치·Windows 설정 위치 등)은 해당 컨트롤·설명의 툴팁(`Note(글, 툴팁)`, `Tip`)으로 옮긴다. 소리 전송·키 암호화·Microsoft 전송 같은 개인정보 경고는 한 줄로라도 남긴다. [설치] 탭 "이 PC" 사양 줄은 CPU·GPU 이름을 줄이고(`SpecCheck.Summary(spec, shortNames: true)`) 전체는 툴팁.
   - [테스트]: 이 PC — 작업 프로세스로 모델(·보정)을 올리고 무음 1초 뒤 정상 종료하는지(`--trace 1`의 `refine loaded`로 보정 확인) / 서버 — 무음 1초 WAV 요청(전송 허용 필요) / Windows — 설치 언어 조회. 마이크는 쓰지 않는다.
 - 개발용 추적 로그(`Core/LiveTrace`, `listen --trace 1`): 디버거·`FOLDERSS_VOICE_TRACE=1`에서만. 사용법은 README "직접 써 보기(개발)와 추적 로그".
 - 끝점 쉼 0.8초 → **0.5초**. 이어 말하는 음성을 흘려 넣어 문장 분리를 재 보니 0.8초는 줄 사이 0.6초인 대화 7줄을 4덩어리로 뭉쳤다. 0.5초는 혼자 29줄 중 합쳐짐 0(쉼표에서 나뉨 6), 대화 합쳐짐 2, 확정 지연 1.31 → 1.01초. 0.3초는 낱말 중간까지 쪼갬. 인식 글은 쉼 값과 무관하게 같았다.
@@ -517,7 +518,7 @@ Windows에서 확인할 것:
 - **화면**: 설정 > 녹음기의 TabControl 맨 앞에 **[언어]** 탭(`SettingsTabLanguage`, 콤보 `ContentLanguageCombo`, 경고 `ContentLanguageWarning`). 설정을 열면 이 탭이 선택된다. "콘텐츠 언어" 절 제목 + 콤보 + 설명으로 묶어, 나중에 "번역 대상 언어"를 같은 탭에 절 하나로 더할 수 있게 했다(번역 UI는 아직 없음). 고른 엔진이 이 PC인데 한국어가 아니면 탭 안에 한국어 전용 경고를 보인다. `Save()`에서 저장.
 - **경로별 처리**
   - 실시간 자막 서버 엔진·[테스트](설정 [실시간 자막]·[외부 서버] 탭): `OpenAiTranscriber`에 언어를 넘긴다. `auto`면 빈 문자열 → 폼에서 `language`를 빼 서버가 감지.
-  - 실시간 자막 이 PC 엔진: 1단계(한국어 스트리밍 Zipformer)가 한국어 전용이라 언어가 `ko`가 아니면 `LiveCaptionSettings.Reason`이 "이 PC 엔진(한국어 스트리밍 Zipformer)은 한국어 전용입니다(콘텐츠 언어: 영어) — 설정 > 녹음기 > 언어를 한국어로 두거나 엔진을 서버로 바꾸세요."를 돌려 시작하지 않는다. 모델 없음처럼 저장해 둔 "켜짐"은 지우지 않는다(`out keepSwitch`, 예전 `needsModel`) — 언어를 되돌리면 다시 켜진다. [테스트]도 같은 사유로 실패를 보인다. 보정(Whisper·SenseVoice)에는 `--lang ko`를 명시한다(ko일 때만 돌므로 사실상 같음).
+  - 실시간 자막 이 PC 엔진: 1단계(한국어 스트리밍 Zipformer)가 한국어 전용이라 언어가 `ko`가 아니면 `LiveCaptionSettings.Reason`이 "이 PC 엔진은 한국어 전용입니다 — 언어를 한국어로 두거나 서버 엔진을 쓰세요."를 돌려 시작하지 않는다. 모델 없음처럼 저장해 둔 "켜짐"은 지우지 않는다(`out keepSwitch`, 예전 `needsModel`) — 언어를 되돌리면 다시 켜진다. [테스트]도 같은 사유로 실패를 보인다. 보정(Whisper·SenseVoice)에는 `--lang ko`를 명시한다(ko일 때만 돌므로 사실상 같음).
   - 다시 시작: `LiveCaptionPanel.Signature()`에 언어를 넣어(Windows 엔진 제외 — 자기 언어 설정 `dictation.language`를 씀) 2초 다시 읽기에서 언어가 바뀌면 켜져 있는 자막을 새 설정으로 다시 시작한다.
   - 자막 만들기: `TranscribeJob`이 작업 프로세스에 `--lang <코드>`를 넘긴다. '한국어 스트리밍 Zipformer'를 골랐는데 한국어가 아니면 실행 전에 [자막 만들기] 탭 확인 줄로 막고 안내한다(작업 프로세스도 `zipformer-ko` + 다른 언어면 오류).
   - 작업 프로세스(`Program.CreateRecognizer`, 실시간 보정도 같은 함수): Whisper `Language`는 `auto` → 빈 문자열, SenseVoice `Language`는 `auto` 그대로, 서버(`ApiRecognizer`)는 `auto` → 빈 문자열. 목록 밖 코드(직접 준 `--lang fr` 등)는 그대로 넘긴다.
@@ -552,3 +553,55 @@ Windows에서 확인할 것:
 - 구현: `Core/SpeakerClustering`(조각 만들기 — 0.25초보다 가까운 구간 붙이고 3초 넘으면 나눔, 평균 연결 병합 — 사람 수 지정이면 그 수까지·자동이면 평균 거리 ≥ 문턱값에서 멈춤, 0.5초 미만 조각은 가까운 조각의 화자, 줄 합치기 — 같은 화자 0.6초·최대 20초, 겹침 — sherpa가 본 서로 다른 화자 겹침 구간). 작업 프로세스 `Program.Embed`가 `SpeakerEmbeddingExtractor`로 조각마다 목소리.
 - 화자 특징 모델 CAM++ zh-en → **3D-Speaker ERes2NetV2**(`speaker-eres2netv2.onnx`, 68MB). 문턱값 기본 0.65 → **0.60**(앱 `DiarizationSettings`·작업 프로세스 같은 값, 단위 시험 확인).
 - 기존 `speaker-campplus.onnx`는 사용자 요청으로 모델 폴더에서 지움. 예전 플러그인 zip(Folderss 본체에 등록된 것)은 이 파일을 찾으므로 새 zip으로 바꿔야 자막 만들기가 된다.
+
+## 실시간 화자 분리 — 시도 후 제거 (2026-12-13)
+
+- 실시간 자막에 [화자 분리] 체크박스(확정된 말마다 ERes2NetV2 목소리 → 온라인 배정, 화자가 바뀌면 줄 바꿈)를 만들어 봤으나 사용자 판단으로 **제거**(커밋하지 않음).
+- 시험 음성(TTS 대화·드라마 한 장면)에서는 맞았지만, 실제 드라마 시청 중에는 잘 안 됐다. 추적 로그 원인:
+  - 서버 엔진에서 화자 분리용으로 말 구간을 짧게 끊자(쉼 0.5초, 짧은 조각 안 합침) Whisper가 배경음에서 "감사합니다"·"다음 영상에서 만나요" 등을 지어냈고, 그 조각에도 화자가 붙어 화자가 7명까지 생겼다.
+  - 실시간은 비교할 자료가 적고 앞 결정을 되돌리지 못한다(실시간 문턱값을 낮춰야 했음 — 설정값 − 0.125). 장면마다 목소리 특징이 달라지는 드라마에 약하다.
+- 화자는 녹음 뒤 [자막 만들기](줄 단위 묶기, 전체를 한꺼번에)에서 정한다. 다시 할 경우 검토할 것: 지어낸 자막 거르기(vad_filter·no_speech_prob), 목소리 등록(사람별 기준 목소리), 뒤에서 주기적으로 다시 묶기, 글 먼저·화자 나중(비동기).
+
+
+## 설치 탭 사양 판정·성능 측정 (2026-12-13)
+
+사용자 요청: 설정 > 녹음기 > [설치]에서 이 PC 사양으로 모델마다 돌리기 충분한지 보고, 실제 속도를 재서 판정에 쓰기. 같은 날 추가 요청으로 Whisper large-v3(이 PC CPU 모델 + Docker GPU 서버)를 넣고 SenseVoice를 뺐다.
+
+- **사양 읽기**(`Platform/SystemSpec`): CPU 이름(레지스트리 `ProcessorNameString`)·논리 코어(`Environment.ProcessorCount`), 메모리 전체/여유(`GlobalMemoryStatusEx`), 모델 폴더 드라이브 여유(`DriveInfo`), GPU 이름·전용 메모리·제조사(DXGI `CreateDXGIFactory1` → `EnumAdapters1` → `GetDesc1`, 소프트웨어 어댑터·Microsoft Basic Render 제외, 전용 메모리가 가장 큰 것 — WMI `AdapterRAM`은 4GB 상한이라 쓰지 않음). 항목마다 따로 try — 실패한 항목만 "모름". CPU·GPU는 한 번만 읽고, 메모리·디스크는 [새로 고침]·탭 열 때마다.
+- **판정**(`Core/SpecCheck`, 기준 상수는 모두 이 클래스 맨 위): 순서는 (1) 설치 안 됐고 디스크 여유 < 받을 크기 + 200MB → **부족(디스크 부족)**, 그 행 [받기] 막음(툴팁에 이유), (2) 측정값이 있으면 RTF로, (3) 없으면 사양으로 추정(코어 < 권장 → 주의, 1개 이하 → 부족; 여유 메모리 < 필요 → 주의, 전체 메모리 < 필요 → 부족; 둘 다 모르면 모름).
+
+  | 모델 | 용도 | 권장 코어 | 필요 메모리(추정) | 측정 기준(RTF 적합 / 주의) |
+  |---|---|---|---|---|
+  | 한국어 스트리밍 Zipformer | 실시간 자막 1단계 | 4 | 1GB | ≤0.5 / ≤0.8 — 다른 처리(보정·소리 분석)와 함께 돌아도 밀리지 않게 |
+  | Whisper small | 실시간 보정·자막 만들기 | 4 | 1.5GB | ≤0.4 / ≤1.0 — 5초 말 덩어리를 2초 안에 |
+  | Whisper large-v3 (CPU) | 자막 만들기 전용 | 8 | 4GB(측정 최대 3.4GB) | ≤1.0 / ≤2.0 — 녹음 길이 안에 끝나면 적합 |
+  | 화자 나누기 | 자막 만들기 | 2 | 1GB | ≤0.5 / ≤1.0 |
+
+  사양 기준값은 모델 크기와 이 PC 측정 최대 메모리에서 잡은 **추정값**이다(UI 판정 툴팁에도 "추정"으로 표시). 보정 기준은 처음 0.3(말 끝나고 1초 안)으로 잡았으나, Whisper는 조각 길이와 상관없이 30초 창을 처리해 조각마다 거의 같은 시간(이 PC 5초 조각 약 1.6초)이 걸려 이 PC가 0.31~0.34로 "주의"가 되어 0.4로 올렸다(실제로 보정이 잘 쓰이고 있는 PC).
+- **Docker GPU 서버 판정**(`JudgeServerGpu`): NVIDIA(제조사 0x10DE) 전용 메모리 ≥ 6GB 적합, 미만 주의, NVIDIA가 아니면 부족, GPU를 못 읽으면 모름. 이 PC GPU 기준 판정만 표시.
+- **성능 측정**: 작업 프로세스 `bench --model zipformer-ko|whisper|speakers`(기존 명령은 그대로). 소리는 `Core/BenchSignal` — 기본 주파수가 흔들리는 고조파 + 세 공명(700·1200·2500Hz) + 초당 4음절 포락선과 1.6초마다 0.3초 쉼 + 약한 잡음, 고정 시드로 결정적인 10초. 무음은 모델이 일을 덜 해 너무 빠르게 나오므로 쓰지 않는다. 인식 결과는 보지 않는다(UI에 "인식 정확도는 재지 않음"). 쓰는 방식도 실제와 같게: Zipformer는 앞 무음 1초(시간에서 뺌) 뒤 0.1초씩 넣고 디코딩, Whisper는 5초 조각마다 따로(보정과 같은 짧은 조각 — 보수적), 화자 나누기는 sherpa 화자 분리 + 1.5초 조각 목소리 벡터. 스레드는 쓰는 곳 기본값(`--use realtime` 2, `refine` 4, `transcribe` 8 — 이 PC 기준 최대값). 출력은 기존 관례대로 `progress load|bench 0~1` 줄, 끝에 JSON 한 줄(model·rtf·loadMs·processMs·peakMB·audioSeconds·threads), `done`. RTF는 모델 올린 뒤 처리 시간만 / 소리 길이, 올리는 시간은 따로.
+- **화면**: 맨 위 "이 PC" 한 줄(`InstallPcSpec`), 행마다 판정 칸(`InstallFit{i}`, 색 점 + 테마 색 글 — 글을 색으로 칠하면 어두운 테마 글자색 시험이 막는다, 툴팁에 이유·기준·측정값), [성능 측정](`InstallBenchmark`): 설치된 모델만 차례로, 진행률은 결과 줄, 누르면 [측정 취소]. 결과는 바로 `bench.<모델 키>` = `rtf;loadMs;peakMB;yyyy-MM-ddTHH:mm:ss;스레드`(문화권 무관, 설정 창 [저장]과 무관하게 즉시)에 저장하고 판정을 갱신. 측정 중에는 [받기]를 막고, 받는 중에는 측정을 막는다. 탭(설정 창)을 닫으면 `Unloaded`에서 취소 → 작업 프로세스를 끝낸다(작업 개체로 Folderss 종료 때도 정리).
+- **이 PC 측정값(Ryzen 5 5600X 12스레드, 32GB, RTX 3070 8GB)** — 모두 "적합":
+
+  | 모델 | 스레드 | RTF | 모델 올리기 | 최대 메모리 |
+  |---|---|---|---|---|
+  | 한국어 스트리밍 Zipformer | 2 | 0.060 | 2.0초 | 228MB |
+  | Whisper small (보정 기준) | 4 | 0.31~0.34 | 1.6~1.7초 | 883MB |
+  | Whisper small (스레드 8) | 8 | 0.31 | 1.7초 | 886MB |
+  | Whisper large-v3 int8 (CPU) | 8 | 0.73 | 9.2초 | 3,430MB |
+  | 화자 나누기 | 8 | 0.045 | 0.9초 | 279MB |
+  | (참고, 제거 전) SenseVoice | 4 | 0.028 | 1.5초 | 334MB |
+
+## Whisper large-v3 두 가지 방식 (2026-12-13)
+
+- **A. 이 PC 모델(sherpa-onnx, CPU)** — `ModelCatalog.WhisperLargeV3`: `csukuangfj/sherpa-onnx-whisper-large-v3` 커밋 `2a6507094dd6020d939d78e3f1834a1d06267fca`, `large-v3-encoder.int8.onnx`(766,671,985바이트) → `whisper-large-v3-encoder.int8.onnx`, `large-v3-decoder.int8.onnx`(1,008,265,203) → `whisper-large-v3-decoder.int8.onnx`, `large-v3-tokens.txt`(816,730, Whisper small 토큰과 SHA-256 같음) → `whisper-large-v3-tokens.txt`. SHA-256은 HF API의 lfs.oid(토큰은 받아서 계산). [자막 만들기] 받아쓰기 목록에 "Whisper large-v3 (정확, 1.7GB · CPU라 느림)"으로 나오고, 실시간 보정 목록에는 넣지 않았다(CPU RTF 0.73에 모델 올리기 9초 — 보정 2초 안이 안 됨). [설치] 탭 행·판정·성능 측정 대상.
+- **B. 이 PC 서버(Docker · GPU, Speaches)** — [설치] 탭 아래 묶음. 상태: `docker info`(명령 없음 → Docker Desktop 설치 안내 문구만, 자동 설치 안 함 / 실패 → 엔진 꺼짐), `docker ps -a --filter name=^speaches$`, `GET http://127.0.0.1:8000/v1/models`에 `Systran/faster-whisper-large-v3`가 있는지, 외부 서버 목록 등록 여부, GPU 판정. [설치·시작]: 확인 대화상자(이미지 약 8.6GB + 모델 약 3GB, 127.0.0.1에만 엶) → 컨테이너 없으면 `docker run -d --name speaches --gpus all --restart unless-stopped -p 127.0.0.1:8000:8000 -v speaches-hf-cache:/home/ubuntu/.cache/huggingface/hub ghcr.io/speaches-ai/speaches:latest-cuda`, 있으면 `docker start speaches` → 서버 응답까지(최대 10분) 로그 마지막 줄 표시 → 모델이 없으면 `POST /v1/models/Systran/faster-whisper-large-v3`(진행은 로그 마지막 줄). [중지] `docker stop speaches`. [외부 서버에 등록]: 이름 "이 PC Whisper large-v3", `http://127.0.0.1:8000/v1`, 모델 `Systran/faster-whisper-large-v3`, 키 없음, 전송 허용으로 저장된 목록에 바로 추가(같은 주소·모델이 있으면 "등록됨"). 컨테이너·이미지 삭제 버튼은 두지 않는다(실수 방지 — 단위 시험이 rm·rmi·prune이 없는지 확인). docker 실행은 `Platform/DockerCli`(창 없음, UTF-8, 제한 시간, 취소 시 종료, 비동기), 인수·상태 해석은 `Core/SpeachesServer`(단위 시험).
+- **차이**: A는 Docker가 필요 없고 [받기]만 하면 되지만 CPU라 느리다(이 PC 녹음 길이의 약 0.7배, 모델 올리기 9초) — 자막 만들기에만. B는 Docker Desktop과 NVIDIA GPU(전용 6GB 이상 권장)가 필요하지만 훨씬 빠르고 실시간 자막 서버 엔진으로도 쓴다.
+- 이 PC 확인(화면 시험 캡처): "컨테이너 실행 중 · 서버 응답 · large-v3 모델 받음"(2026-12-13 설명 한 줄 정리 후 "컨테이너 실행 중 · large-v3 준비됨 · 등록 안 됨"), GPU 판정 적합(RTX 3070 7.8GB). 실제 설정(`settings.json`)에는 외부 서버가 없어 "등록 안 됨"으로 나온다 — [외부 서버에 등록]은 사용자가 누를 것. [설치·시작]·[중지]는 사용자 컨테이너에 누르지 않았다(명령 생성은 단위 시험).
+
+## SenseVoice 제거 (2026-12-13)
+
+- 결정: 사용자 요청으로 SenseVoice를 플러그인에서 뺐다 — 쓰지 않고, 모델 라이선스가 FunASR 자체 약관(MODEL_LICENSE)이라 붙은 "라이선스 확인 필요" 표시가 거슬린다는 판단. 평가 기록(`docs/운영/모델-평가.md`, `docs/experiments/stt-quality`)은 남긴다.
+- 뺀 곳: `ModelCatalog.SenseVoice`·`AsrModels`, 실시간 보정 선택지(보정 없음 / Whisper small만), [설치] 탭 행, `SpecCheck`, `bench`, 작업 프로세스 `sensevoice` 종류(`CreateRecognizer`·`--second`), `ContentLanguage.ForSenseVoice`(zipformer-ko 한국어 확인은 새 `IsKoreanArgument`로 같은 규칙 유지).
+- 예전 저장값: `liveCaption.refine=sensevoice` → Whisper small(`ModelCatalog.NormalizeRefineKey`), `asrModel=sensevoice` → 목록 첫 항목 Whisper small(`TranscriptPanel`의 "없는 선택이면 첫 항목"). 단위 `ModelListTests`, 화면 `Settings_SavedSenseVoiceRefine_ShowsWhisperSmall`.
+- 모델 파일(`sense-voice.int8.onnx`·`sense-voice-tokens.txt`)은 코드가 더는 찾지 않는다(지우는 것은 사용자 쪽에서).

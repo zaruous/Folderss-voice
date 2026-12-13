@@ -370,7 +370,7 @@ namespace FolderssVoice.UiTests
         }
 
         /// <summary>
-        /// [설치] 탭: 모델 네 벌(스트리밍·Whisper small·SenseVoice·화자 나누기)이 줄마다 설치됨 / 일부만 / 설치 안 됨으로 보이고,
+        /// [설치] 탭: 모델 네 벌(스트리밍·Whisper small·Whisper large-v3·화자 나누기)이 줄마다 설치됨 / 일부만 / 설치 안 됨으로 보이고,
         /// 설치 안 된 줄에만 [받기]가 있다(누르지는 않음 — 실제로 내려받음). 파일을 넣고 [새로 고침]하면 설치됨으로 바뀐다.
         /// 모델은 크기만 맞춘 빈 파일로 흉내 낸다(설치 여부는 이름·크기로 판단).
         /// </summary>
@@ -582,6 +582,99 @@ namespace FolderssVoice.UiTests
         }
 
         /// <summary>녹음기 설정 탭을 시험 창에 띄운다(Folderss 설정 창 대신).</summary>
+        /// <summary>
+        /// [설치] 탭 사양 판정: 맨 위 "이 PC" 요약, 줄마다 판정 칸(적합·주의·부족·모름 + 툴팁 이유), [성능 측정] 버튼, Docker GPU 서버 묶음.
+        /// 측정값(bench.speakers)을 설정에 넣고 [새로 고침]하면 판정이 측정값 기준으로 바뀐다(실제 측정은 돌리지 않음).
+        /// </summary>
+        [UiFact]
+        public async Task Settings_InstallTab_SpecVerdict_FollowsStoredBenchmark()
+        {
+            var ui = UiThread.Instance;
+            var plugin = PluginUnderTest.Load(ui);
+            var m = plugin.Manager;
+            m.SetSetting("bench.speakers", null);
+            Window window = null;
+            try
+            {
+                window = ui.Run(() => SettingsWindow(plugin));
+                await ui.WaitUntil(() => window.IsLoaded, Wait, "설정 탭 표시");
+                ui.Run(() => Ui.ById<TabItem>(window, "SettingsTabInstall").IsSelected = true);
+                await ui.WaitUntil(() => Ui.ById<TextBlock>(window, "InstallPcSpec").IsVisible, Wait, "설치 탭");
+                ui.Run(() =>
+                {
+                    string pc = Ui.ById<TextBlock>(window, "InstallPcSpec").Text;
+                    Assert.StartsWith("이 PC: ", pc);
+                    Assert.Contains("메모리", pc);
+                    Assert.Contains("디스크 여유", pc);
+                    for (int i = 0; i < 4; i++)
+                    {
+                        var fit = Ui.ById<TextBlock>(window, "InstallFit" + i);
+                        Assert.Matches(@"^(적합|주의|부족|모름|디스크 부족)( \(측정\))?$", fit.Text);
+                        Assert.False(string.IsNullOrWhiteSpace(fit.ToolTip as string));
+                    }
+                    Assert.Equal("성능 측정", Ui.ById<Button>(window, "InstallBenchmark").Content);
+                    Assert.StartsWith("GPU 판정: ", Ui.ById<TextBlock>(window, "InstallServerGpu").Text);
+                    Assert.NotNull(Ui.ById<TextBlock>(window, "InstallDockerState"));
+                    Assert.NotNull(Ui.ById<Button>(window, "InstallDockerRegister"));
+                    Assert.DoesNotContain("(측정)", Ui.ById<TextBlock>(window, "InstallFit3").Text);
+                });
+
+                // 느린 측정값 → 부족(측정), 빠른 측정값 → 적합(측정)
+                m.SetSetting("bench.speakers", "1.5000;800;280;2026-12-13T19:00:00;8");
+                ui.Run(() => Ui.Click(Ui.ById<Button>(window, "InstallRefresh")));
+                await ui.WaitUntil(() => Ui.ById<TextBlock>(window, "InstallFit3").Text == "부족 (측정)", Wait, "측정값 부족");
+                ui.Run(() => Assert.Contains("RTF 1.5", (string)Ui.ById<TextBlock>(window, "InstallFit3").ToolTip));
+                m.SetSetting("bench.speakers", "0.0454;851;279;2026-12-13T19:00:00;8");
+                ui.Run(() => Ui.Click(Ui.ById<Button>(window, "InstallRefresh")));
+                await ui.WaitUntil(() => Ui.ById<TextBlock>(window, "InstallFit3").Text == "적합 (측정)", Wait, "측정값 적합");
+                // Docker 상태 확인(읽기만: docker info·ps, GET /v1/models)이 끝나면 "확인 중…"이 아닌 글. 이 PC에 Docker가 없어도 통과한다
+                await ui.WaitUntil(() => Ui.ById<TextBlock>(window, "InstallDockerState").Text.StartsWith("Docker", StringComparison.Ordinal), TimeSpan.FromSeconds(40), "Docker 상태");
+                ui.Run(() =>
+                {
+                    _out.WriteLine(Ui.ById<TextBlock>(window, "InstallPcSpec").Text);
+                    _out.WriteLine(Ui.ById<TextBlock>(window, "InstallServerGpu").Text);
+                    _out.WriteLine(Ui.ById<TextBlock>(window, "InstallDockerState").Text);
+                    Ui.ById<Button>(window, "InstallBenchmark").BringIntoView();
+                    _out.WriteLine("캡처: " + Ui.Snap(window, plugin.ShotFolder, "settings-install-verdict"));
+                });
+                Assert.Empty(ui.TakeErrors());
+            }
+            finally
+            {
+                ui.Run(() => Ui.Close(window));
+                m.SetSetting("bench.speakers", null);
+            }
+        }
+
+        /// <summary>예전에 저장한 보정 모델 sensevoice(2026-12-13 제거)는 Whisper small로 보이고, 보정 선택지는 '보정 없음'·Whisper small 두 개뿐.</summary>
+        [UiFact]
+        public async Task Settings_SavedSenseVoiceRefine_ShowsWhisperSmall()
+        {
+            var ui = UiThread.Instance;
+            var plugin = PluginUnderTest.Load(ui);
+            var m = plugin.Manager;
+            m.SetSetting("liveCaption.refine", "sensevoice");
+            Window window = null;
+            try
+            {
+                window = ui.Run(() => SettingsWindow(plugin));
+                await ui.WaitUntil(() => window.IsLoaded, Wait, "설정 탭 표시");
+                ui.Run(() =>
+                {
+                    var refine = Ui.ById<ComboBox>(window, "LiveCaptionRefine");
+                    Assert.Equal(2, refine.Items.Count);
+                    Assert.Contains("Whisper small", refine.SelectedItem.ToString());
+                    Assert.DoesNotContain(refine.Items.Cast<object>(), x => x.ToString().Contains("SenseVoice"));
+                });
+                Assert.Empty(ui.TakeErrors());
+            }
+            finally
+            {
+                ui.Run(() => Ui.Close(window));
+                m.SetSetting("liveCaption.refine", null);
+            }
+        }
+
         private static Window SettingsWindow(PluginUnderTest plugin)
         {
             var w = new Window { Width = 640, Height = 720, Content = new ScrollViewer { Content = plugin.Manager.SettingsPages[0].CreateView() }, Title = "녹음기 설정 시험", ShowActivated = false };
@@ -798,7 +891,8 @@ namespace FolderssVoice.UiTests
                     Assert.Contains("Whisper", Ui.ById<ComboBox>(window, "LiveCaptionRefine").SelectedItem.ToString());   // 기본 보정
                     Assert.True(Ui.ById<Button>(window, "LiveCaptionDownloadModel").IsVisible);
                     Assert.True(Ui.ById<Button>(window, "LiveCaptionTest").IsVisible);
-                    Assert.Contains("ko-streaming", Ui.ById<TextBlock>(window, "LiveCaptionModelState").Text);
+                    Assert.Contains("없음", Ui.ById<TextBlock>(window, "LiveCaptionModelState").Text);
+                    Assert.Contains("ko-streaming", Ui.ById<TextBlock>(window, "LiveCaptionModelState").ToolTip as string);    // 파일 이름은 툴팁
                     Assert.True(Ui.ById<Button>(window, "LiveCaptionDownloadBase").IsVisible);        // 모델마다 [받기]
                     Assert.True(Ui.ById<Button>(window, "LiveCaptionDownloadRefine").IsVisible);
                     Assert.Contains("없음", Ui.ById<TextBlock>(window, "LiveCaptionBaseState").Text);
@@ -829,8 +923,9 @@ namespace FolderssVoice.UiTests
                 ui.Run(() =>
                 {
                     var state = Ui.ById<TextBlock>(window, "LiveCaptionModelState");
-                    Assert.Contains("whisper-small", state.Text);
-                    Assert.DoesNotContain("ko-streaming", state.Text);
+                    _out.WriteLine("캡처: " + Ui.Snap(window, plugin.ShotFolder, "settings-live"));
+                    Assert.Contains("whisper-small", state.ToolTip as string);      // 없는 파일 이름은 툴팁
+                    Assert.DoesNotContain("ko-streaming", state.ToolTip as string);
                     Assert.False(Ui.ById<Button>(window, "LiveCaptionDownloadBase").IsVisible);       // 받아쓰기 모델은 받아 둠
                     Assert.Contains("받아 둠", Ui.ById<TextBlock>(window, "LiveCaptionBaseState").Text);
                     Assert.True(Ui.ById<Button>(window, "LiveCaptionDownloadRefine").IsVisible);

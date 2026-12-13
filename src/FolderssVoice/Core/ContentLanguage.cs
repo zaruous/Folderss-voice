@@ -6,7 +6,7 @@ namespace FolderssVoice.Core
     /// <summary>
     /// 콘텐츠 언어: 영상·회의에서 말하는 언어(설정 > 녹음기 > [언어] 탭). 받아쓰기(실시간 자막·자막 만들기)가 이 값을 쓴다.
     /// 설정에는 짧은 코드(<see cref="Korean"/> 등)로 저장하고, 값이 없거나 모르는 값이면 한국어로 본다.
-    /// 엔진마다 '자동 감지' 표기가 달라 <see cref="ForServer"/>·<see cref="ForWhisper"/>·<see cref="ForSenseVoice"/>로 바꿔 넘긴다.
+    /// 엔진마다 '자동 감지' 표기가 달라 <see cref="ForServer"/>·<see cref="ForWhisper"/>로 바꿔 넘긴다.
     /// </summary>
     public static class ContentLanguage
     {
@@ -59,8 +59,8 @@ namespace FolderssVoice.Core
         /// <summary>sherpa-onnx Whisper의 Language: 빈 문자열이면 소리에서 언어를 감지한다("auto"는 받지 않는다).</summary>
         public static string ForWhisper(string code) { string c = Code(code); return c == Auto ? "" : c; }
 
-        /// <summary>sherpa-onnx SenseVoice의 Language: auto·zh·en·ja·ko·yue를 받는다(빈 값도 auto).</summary>
-        public static string ForSenseVoice(string code) { return Code(code); }
+        /// <summary>작업 프로세스 --lang 값이 한국어인가(빈 값은 한국어, 목록 밖 코드는 아님). 한국어 전용 zipformer-ko 확인에 쓴다.</summary>
+        public static bool IsKoreanArgument(string code) { return Code(code) == Korean; }
 
         private static string Code(string raw)
         {

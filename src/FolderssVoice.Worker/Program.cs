@@ -11,12 +11,13 @@ namespace FolderssVoice.Worker
 {
     /// <summary>
     /// 사용법: FolderssVoice.Worker transcribe --wav 녹음.wav --out 결과.json --seg 분할.onnx --emb 임베딩.onnx
-    ///           --asr whisper|sensevoice|zipformer-ko --asr-model a.onnx[;b.onnx[;c.onnx]] --tokens tokens.txt [--lang ko|en|ja|zh|auto] [--speakers N] [--threads N]
+    ///           --asr whisper|zipformer-ko --asr-model a.onnx[;b.onnx[;c.onnx]] --tokens tokens.txt [--lang ko|en|ja|zh|auto] [--speakers N] [--threads N]
     ///         또는 --asr api --api-url http://서버/v1/audio/transcriptions [--api-model 이름]  (API 키는 환경 변수 FOLDERSS_VOICE_API_KEY)
     ///         api: 화자 분리는 이 PC에서 하고, 줄마다 잘라낸 소리(16 kHz WAV)만 OpenAI 호환 서버로 보내 글을 받는다.
     /// 표준 출력: 한 줄에 하나씩 "progress 단계 0~1" (단계: load, diarize, recognize). 끝나면 "done".
     /// 오류: 표준 오류에 한 줄, 종료 코드 1. 결과는 <see cref="Transcript"/> JSON.
     /// 받아쓰기(스트리밍): FolderssVoice.Worker listen … — <see cref="Listener"/>.
+    /// 성능 측정: FolderssVoice.Worker bench … — <see cref="Benchmark"/>.
     /// </summary>
     internal static class Program
     {
@@ -38,6 +39,20 @@ namespace FolderssVoice.Worker
                 catch (Exception ex)
                 {
                     Listener.Emit(DictationMessage.MakeError(DictationMessage.CodeOther, "이 PC 받아쓰기 엔진 오류: " + ex.Message.Replace('\n', ' '), true));
+                    return 1;
+                }
+            }
+            if (args.Length > 0 && args[0] == "bench")
+            {
+                try
+                {
+                    Benchmark.Run(ParseOptions(args.Skip(1).ToArray()));
+                    Console.WriteLine("done");
+                    return 0;
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine(ex.Message.Replace('\n', ' '));
                     return 1;
                 }
             }
@@ -76,7 +91,7 @@ namespace FolderssVoice.Worker
             return v;
         }
 
-        private static void Progress(string stage, double value)
+        internal static void Progress(string stage, double value)
         {
             Console.WriteLine("progress " + stage + " " + Math.Max(0, Math.Min(1, value)).ToString("0.000", CultureInfo.InvariantCulture));
         }
@@ -113,8 +128,8 @@ namespace FolderssVoice.Worker
 
             // 3. 줄마다 인식
             string kind = Need(o, "asr");
-            if (kind == "zipformer-ko" && ContentLanguage.ForSenseVoice(lang) != ContentLanguage.Korean)
-                throw new ArgumentException("zipformer-ko는 한국어 전용입니다(--lang " + lang + "). Whisper·SenseVoice·서버를 쓰세요.");
+            if (kind == "zipformer-ko" && !ContentLanguage.IsKoreanArgument(lang))
+                throw new ArgumentException("zipformer-ko는 한국어 전용입니다(--lang " + lang + "). Whisper·서버를 쓰세요.");
             if (kind == "none")       // 화자 분리만(시험·문턱값 조정용)
                 foreach (var line in lines) line.Text = "-";
             else
@@ -156,6 +171,12 @@ namespace FolderssVoice.Worker
 
         private static List<OfflineSpeakerDiarizationSegment> Diarize(float[] audio, string segModel, string embModel, int speakers, float threshold, int threads)
         {
+            using (var sd = new OfflineSpeakerDiarization(DiarizationConfig(segModel, embModel, speakers, threshold, threads)))
+                return Diarize(sd, audio);
+        }
+
+        internal static OfflineSpeakerDiarizationConfig DiarizationConfig(string segModel, string embModel, int speakers, float threshold, int threads)
+        {
             var config = new OfflineSpeakerDiarizationConfig();
             config.Segmentation.Pyannote.Model = segModel;
             config.Segmentation.NumThreads = threads;
@@ -165,48 +186,52 @@ namespace FolderssVoice.Worker
             config.Clustering.Threshold = threshold;
             config.MinDurationOn = 0.3f;
             config.MinDurationOff = 0.5f;
-            using (var sd = new OfflineSpeakerDiarization(config))
+            return config;
+        }
+
+        internal static List<OfflineSpeakerDiarizationSegment> Diarize(OfflineSpeakerDiarization sd, float[] audio)
+        {
+            if (sd.SampleRate != 16000)
+                throw new InvalidDataException("화자 분리 모델의 샘플레이트가 16 kHz가 아닙니다: " + sd.SampleRate);
+            OfflineSpeakerDiarizationProgressCallback callback = (done, total, arg) =>
             {
-                if (sd.SampleRate != 16000)
-                    throw new InvalidDataException("화자 분리 모델의 샘플레이트가 16 kHz가 아닙니다: " + sd.SampleRate);
-                OfflineSpeakerDiarizationProgressCallback callback = (done, total, arg) =>
-                {
-                    Progress("diarize", total > 0 ? (double)done / total : 0);
-                    return 0;
-                };
-                var result = sd.ProcessWithCallback(audio, callback, IntPtr.Zero);
-                GC.KeepAlive(callback);
-                Progress("diarize", 1);
-                return result.OrderBy(s => s.Start).ToList();
-            }
+                Progress("diarize", total > 0 ? (double)done / total : 0);
+                return 0;
+            };
+            var result = sd.ProcessWithCallback(audio, callback, IntPtr.Zero);
+            GC.KeepAlive(callback);
+            Progress("diarize", 1);
+            return result.OrderBy(s => s.Start).ToList();
         }
 
         /// <summary>말 조각마다 목소리 벡터(길이 1). <see cref="SpeakerClustering.MinEmbed"/>보다 짧으면 null.</summary>
         private static List<float[]> Embed(float[] audio, List<(double Start, double End)> pieces, string embModel, int threads)
         {
+            using (var extractor = new SpeakerEmbeddingExtractor(new SpeakerEmbeddingExtractorConfig { Model = embModel, NumThreads = threads }))
+                return Embed(extractor, audio, pieces);
+        }
+
+        internal static List<float[]> Embed(SpeakerEmbeddingExtractor extractor, float[] audio, List<(double Start, double End)> pieces)
+        {
             const int Rate = 16000;
-            var config = new SpeakerEmbeddingExtractorConfig { Model = embModel, NumThreads = threads };
             var result = new List<float[]>();
-            using (var extractor = new SpeakerEmbeddingExtractor(config))
+            foreach (var p in pieces)
             {
-                foreach (var p in pieces)
+                int from = Math.Max(0, (int)(p.Start * Rate)), to = Math.Min(audio.Length, (int)(p.End * Rate));
+                if (to - from < SpeakerClustering.MinEmbed * Rate)
                 {
-                    int from = Math.Max(0, (int)(p.Start * Rate)), to = Math.Min(audio.Length, (int)(p.End * Rate));
-                    if (to - from < SpeakerClustering.MinEmbed * Rate)
-                    {
-                        result.Add(null);
-                        continue;
-                    }
-                    var piece = new float[to - from];
-                    Array.Copy(audio, from, piece, 0, piece.Length);
-                    using (var stream = extractor.CreateStream())
-                    {
-                        stream.AcceptWaveform(Rate, piece);
-                        stream.InputFinished();
-                        var e = extractor.Compute(stream);
-                        double norm = Math.Sqrt(e.Sum(v => (double)v * v));
-                        result.Add(norm > 0 ? e.Select(v => (float)(v / norm)).ToArray() : null);
-                    }
+                    result.Add(null);
+                    continue;
+                }
+                var piece = new float[to - from];
+                Array.Copy(audio, from, piece, 0, piece.Length);
+                using (var stream = extractor.CreateStream())
+                {
+                    stream.AcceptWaveform(Rate, piece);
+                    stream.InputFinished();
+                    var e = extractor.Compute(stream);
+                    double norm = Math.Sqrt(e.Sum(v => (double)v * v));
+                    result.Add(norm > 0 ? e.Select(v => (float)(v / norm)).ToArray() : null);
                 }
             }
             return result;
@@ -244,12 +269,6 @@ namespace FolderssVoice.Worker
                 config.ModelConfig.Whisper.Decoder = files[1];
                 config.ModelConfig.Whisper.Language = ContentLanguage.ForWhisper(lang);     // auto → 빈 값(sherpa-onnx가 소리에서 감지)
                 config.ModelConfig.Whisper.Task = "transcribe";
-            }
-            else if (kind == "sensevoice")
-            {
-                config.ModelConfig.SenseVoice.Model = files[0];
-                config.ModelConfig.SenseVoice.Language = ContentLanguage.ForSenseVoice(lang);   // auto 그대로
-                config.ModelConfig.SenseVoice.UseInverseTextNormalization = 1;
             }
             else
                 throw new ArgumentException("알 수 없는 인식 엔진: " + kind);

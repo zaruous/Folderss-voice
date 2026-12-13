@@ -33,7 +33,7 @@ namespace FolderssVoice
         public const string KeyLiveCaption = "liveCaption";
         /// <summary>엔진: local(기본)·server·windows.</summary>
         public const string KeyEngine = "liveCaption.engine";
-        /// <summary>이 PC 엔진 2단계 보정 모델: none · whisper-small(기본) · sensevoice.</summary>
+        /// <summary>이 PC 엔진 2단계 보정 모델: none · whisper-small(기본). 예전 값 sensevoice(2026-12-13 제거)는 whisper-small로 읽는다(<see cref="LiveCaptionSettings.RefineKey"/>).</summary>
         public const string KeyRefine = "liveCaption.refine";
         /// <summary>엔진이 '서버'일 때 쓸 서버 Id(<see cref="ApiServers"/>). 비었거나 지운 서버면 첫 번째 쓸 수 있는 서버.</summary>
         public const string KeyServer = "liveCaption.server";

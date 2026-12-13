@@ -47,20 +47,28 @@ namespace FolderssVoice.Tests
         [Fact]
         public void AutoDetect_ConvertsPerEngine()
         {
-            // 서버(OpenAI 호환)·Whisper: 빈 값 = 언어를 빼고 감지. SenseVoice: "auto"
+            // 서버(OpenAI 호환)·Whisper: 빈 값 = 언어를 빼고 감지
             Assert.Equal("", ContentLanguage.ForServer("auto"));
             Assert.Equal("", ContentLanguage.ForWhisper("auto"));
-            Assert.Equal("auto", ContentLanguage.ForSenseVoice("auto"));
             foreach (var code in new[] { "ko", "en", "ja", "zh" })
             {
                 Assert.Equal(code, ContentLanguage.ForServer(code));
                 Assert.Equal(code, ContentLanguage.ForWhisper(code));
-                Assert.Equal(code, ContentLanguage.ForSenseVoice(code));
             }
             // 값이 없으면 예전처럼 한국어, 목록 밖 코드(작업 프로세스에 직접 준 --lang)는 그대로
             Assert.Equal("ko", ContentLanguage.ForWhisper(null));
             Assert.Equal("ko", ContentLanguage.ForServer(""));
             Assert.Equal("fr", ContentLanguage.ForWhisper("fr"));
+        }
+
+        [Fact]
+        public void IsKoreanArgument_EmptyIsKorean_UnknownIsNot()
+        {
+            Assert.True(ContentLanguage.IsKoreanArgument(null));
+            Assert.True(ContentLanguage.IsKoreanArgument(" KO "));
+            Assert.False(ContentLanguage.IsKoreanArgument("en"));
+            Assert.False(ContentLanguage.IsKoreanArgument("auto"));
+            Assert.False(ContentLanguage.IsKoreanArgument("fr"));
         }
 
         [Fact]

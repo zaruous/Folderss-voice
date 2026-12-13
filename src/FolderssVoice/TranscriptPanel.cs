@@ -521,7 +521,7 @@ namespace FolderssVoice
             if (asr.Kind == ModelCatalog.KoreanStreamingAsr.Kind && !ContentLanguage.IsKorean(language))
             {
                 ShowPrompt(_makePrompt, "'" + asr.DisplayName + "'은 한국어 전용이라 콘텐츠 언어 '" + ContentLanguage.Label(language) + "'로는 자막을 만들 수 없습니다. "
-                    + "Whisper·SenseVoice 모델이나 서버를 고르거나, 설정 > 녹음기 > 언어를 한국어로 두세요.",
+                    + "Whisper 모델이나 서버를 고르거나, 설정 > 녹음기 > 언어를 한국어로 두세요.",
                     ("확인", "LanguageMismatchOk", () => { }));
                 return;
             }

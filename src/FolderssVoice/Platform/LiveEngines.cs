@@ -143,7 +143,7 @@ namespace FolderssVoice.Platform
         private double _sumSquares;     // 〃 제곱합(평균 크기)
         private long _levelSamples;
 
-        /// <param name="refine">2단계 모델(Whisper·SenseVoice, 확정된 말을 다시 받아써 글을 바꿈). null이면 1단계 글만.</param>
+        /// <param name="refine">2단계 모델(Whisper, 확정된 말을 다시 받아써 글을 바꿈). null이면 1단계 글만.</param>
         public LocalLiveEngine(string pluginDirectory, string modelFolder, int sampleRate, AsrModel refine = null)
         {
             _refine = refine;
@@ -234,7 +234,7 @@ namespace FolderssVoice.Platform
             {
                 if (!_ready)
                     return "이 PC 모델을 올리는 중…";
-                return "이 PC에서 받아쓰는 중" + (_refine != null ? " + " + _refine.Kind switch { "whisper" => "Whisper", "sensevoice" => "SenseVoice", _ => _refine.Kind } + " 보정" : "") + "(소리를 보내지 않음)";
+                return "이 PC에서 받아쓰는 중" + (_refine != null ? " + " + (_refine.Kind == "whisper" ? "Whisper" : _refine.Kind) + " 보정" : "") + "(소리를 보내지 않음)";
             }
         }
         public int Pending { get { return 0; } }

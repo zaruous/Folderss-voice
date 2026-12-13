@@ -20,7 +20,7 @@ using FolderssVoice.Platform;
 namespace FolderssVoice
 {
     /// <summary>Folderss 설정 창의 "녹음기" 탭.</summary>
-    internal sealed class ApiSettingsPage : IPluginSettingsPage
+    internal sealed partial class ApiSettingsPage : IPluginSettingsPage
     {
         private readonly IPluginManager _m;
         private TextBox _name, _url, _model;
@@ -55,7 +55,7 @@ namespace FolderssVoice
             _servers = ApiServers.Load(_m);
             var root = new StackPanel { Margin = new Thickness(16), MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left };
             // 설정 창은 탭 내용에 글자색을 물려주지 않는다 — 모든 글과 테마 스타일이 없는 컨트롤(PasswordBox·CheckBox)에 테마 색을 직접 연결한다
-            root.Unloaded += (o, e) => { _downloading?.Cancel(); _testing?.Cancel(); _serverTesting?.Cancel(); };
+            root.Unloaded += (o, e) => { _downloading?.Cancel(); _testing?.Cancel(); _serverTesting?.Cancel(); _benchmarking?.Cancel(); _dockerWork?.Cancel(); _dockerChecking?.Cancel(); };
 
             // 탭: [언어] [실시간 자막] [외부 서버] [화자 분리] [설치]. 탭 머리글은 테마 색으로 직접 그린다(기본 TabItem은 어두운 테마에서 흰 머리글이 된다)
             _tabs = new TabControl { Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0, 12, 0, 0) };
@@ -78,7 +78,7 @@ namespace FolderssVoice
             _tabLive = Tab("실시간 자막", "SettingsTabLive", _livePage, "엔진·모델·보정·Windows 음성 인식");
             _tabServers = Tab("외부 서버", "SettingsTabServers", _serversPage, "자막 만들기·실시간 자막에 쓸 외부 인식 서버(OpenAI 호환)를 등록합니다. 여러 개를 등록할 수 있습니다.");
             _tabSpeakers = Tab("화자 분리", "SettingsTabSpeakers", _speakersPage, "자막 만들기에서 누가 말했는지 나누는 방법(이 PC에서 처리)");
-            _tabInstall = Tab("설치", "SettingsTabInstall", _installPage, "이 PC에서 돌리는 모델이 설치되었는지 한눈에 보고 받습니다.");
+            _tabInstall = Tab("설치", "SettingsTabInstall", _installPage, "이 PC에서 돌리는 모델의 설치 상태·이 PC 사양으로 충분한지·실제 처리 속도(성능 측정), Docker GPU 서버");
             _tabs.SelectedItem = _tabLanguage;
             UpdateLanguageWarning();
             // 안쪽 콤보·목록의 SelectionChanged도 올라오므로 탭 컨트롤 자신의 것만
@@ -146,8 +146,8 @@ namespace FolderssVoice
             var title = new TextBlock { Text = "콘텐츠 언어", FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 0, 0, 6) };
             title.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
             panel.Children.Add(title);
-            panel.Children.Add(Note("영상·회의에서 말하는 언어입니다. 받아쓰기(실시간 자막·자막 만들기)가 이 언어로 알아듣습니다. "
-                + "자동 감지는 모델·서버가 소리에서 언어를 고릅니다(짧은 말에서는 틀리기 쉬움)."));
+            const string languageTip = "영상·회의에서 말하는 언어. 실시간 자막·자막 만들기가 이 언어로 받아씁니다.\n자동 감지는 모델·서버가 소리에서 언어를 고릅니다(짧은 말에서는 틀리기 쉬움).";
+            panel.Children.Add(Note("받아쓰기(실시간 자막·자막 만들기)가 알아들을 언어입니다.", languageTip));
 
             panel.Children.Add(Label("말하는 언어"));
             _language = Combo("ContentLanguageCombo", 200);
@@ -155,9 +155,10 @@ namespace FolderssVoice
                 _language.Items.Add(new Choice { Key = c.Code, Label = c.Label });
             string current = LiveCaptionSettings.Language(_m);
             _language.SelectedItem = _language.Items.Cast<Choice>().First(c => c.Key == current);
+            Tip(_language, languageTip);
             panel.Children.Add(_language);
-            panel.Children.Add(Note("이 PC 실시간 엔진(sherpa-onnx)의 받아쓰기 모델과 자막 만들기의 '한국어 스트리밍 Zipformer'는 한국어 전용입니다. "
-                + "다른 언어는 실시간 자막 엔진을 서버(예: 이 PC에서 돌리는 Whisper large 서버)로 바꾸거나, 자막 만들기에서 Whisper·SenseVoice 모델이나 서버를 고르세요."));
+            panel.Children.Add(Note("이 PC 실시간 엔진(한국어 스트리밍 Zipformer)은 한국어 전용입니다.",
+                "다른 언어는 실시간 자막 엔진을 서버(예: Docker Whisper large 서버)로 바꾸거나,\n자막 만들기에서 Whisper 모델이나 서버를 고르세요."));
             _languageWarning = Note("");
             _languageWarning.Margin = new Thickness(0, 6, 0, 0);
             _languageWarning.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
@@ -196,9 +197,10 @@ namespace FolderssVoice
             var title = new TextBlock { Text = "화자 분리", FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 0, 0, 6) };
             title.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
             panel.Children.Add(title);
-            panel.Children.Add(Note("[자막 만들기]에서 누가 말했는지 나눕니다. 받아쓰기 모델·서버(Whisper large·Groq 등)와 상관없이 늘 이 PC에서 돌고, 소리를 밖으로 보내지 않습니다.\n"
-                + "모델: pyannote segmentation 3.0(말소리 구간) + 3D-Speaker ERes2NetV2(목소리 특징). 말 조각(줄)마다 목소리를 뽑아 비슷한 것끼리 묶습니다.\n"
-                + "배경음·음악이 큰 영상이나 짧은 녹음에서는 잘 나누지 못합니다(두 사람이 한 사람으로 묶이기도 함). 사람 수를 알면 정해 주는 쪽이 정확합니다."));
+            panel.Children.Add(Note("받아쓰기 엔진과 상관없이 이 PC에서 돌고, 소리를 밖으로 보내지 않습니다.",
+                "[자막 만들기]에서 누가 말했는지 나눕니다.\n"
+                + "모델: pyannote segmentation 3.0(말소리 구간) + 3D-Speaker ERes2NetV2(목소리 특징) — 줄마다 목소리를 뽑아 비슷한 것끼리 묶습니다.\n"
+                + "배경음·음악이 크거나 짧은 녹음은 잘 못 나눕니다. 사람 수를 알면 정해 주는 쪽이 정확합니다."));
 
             panel.Children.Add(Label("기본 화자 수"));
             _speakerCount = Combo("DiarizationSpeakerCount", 160);
@@ -207,8 +209,9 @@ namespace FolderssVoice
                 _speakerCount.Items.Add(n + "명");
             _loadedSpeakerCount = DiarizationSettings.SpeakerCount(_m.GetSetting);
             _speakerCount.SelectedIndex = _loadedSpeakerCount;
+            Tip(_speakerCount, "저장하면 [자막 만들기] 탭의 화자 수도 바뀝니다. 자동은 아래 민감도로 사람 수를 짐작합니다.");
             panel.Children.Add(_speakerCount);
-            panel.Children.Add(Note("[자막 만들기] 탭의 화자 수와 같은 값입니다(저장하면 그 칸도 바뀜). 자동은 아래 민감도로 사람 수를 짐작합니다."));
+            panel.Children.Add(Note("[자막 만들기] 탭의 화자 수와 같은 값입니다."));
 
             _sensitivityBox = new StackPanel();
             _sensitivityLabel = Label("구분 민감도 (화자 수가 자동일 때)");
@@ -245,7 +248,8 @@ namespace FolderssVoice
             ends.Children.Add(Note("← 적은 사람으로 묶음"));
             Place(row, ends, 1, 0);
             _sensitivityBox.Children.Add(row);
-            _sensitivityNote = Note("");
+            _sensitivityNote = Note("", "목소리 특징이 얼마나 달라야 다른 사람으로 볼지 정합니다(내부 문턱값 " + DiarizationSettings.Format(DiarizationSettings.MinThreshold) + "~"
+                + DiarizationSettings.Format(DiarizationSettings.MaxThreshold) + ", 작을수록 많이 나눔).\n두 사람이 한 사람으로 묶이면 오른쪽, 한 사람이 여럿으로 쪼개지면 왼쪽으로.");
             AutomationProperties.SetAutomationId(_sensitivityNote, "DiarizationSensitivityNote");
             _sensitivityBox.Children.Add(_sensitivityNote);
             panel.Children.Add(_sensitivityBox);
@@ -290,9 +294,8 @@ namespace FolderssVoice
             _sensitivity.IsEnabled = auto;
             _sensitivityBox.Opacity = auto ? 1 : 0.5;
             _sensitivityNote.Text = auto
-                ? "자동일 때 목소리 특징이 얼마나 달라야 다른 사람으로 볼지 정합니다(내부 문턱값 " + DiarizationSettings.Format(DiarizationSettings.MinThreshold) + "~" + DiarizationSettings.Format(DiarizationSettings.MaxThreshold)
-                    + ", 작을수록 많이 나눔). 두 사람이 한 사람으로 묶이면 오른쪽으로, 한 사람이 여럿으로 쪼개지면 왼쪽으로 옮겨 보세요. 다음 [자막 만들기]부터 적용됩니다."
-                : "화자 수를 " + _speakerCount.SelectedIndex + "명으로 정해 두어 민감도는 쓰지 않습니다(자동으로 돌리면 다시 씀).";
+                ? "묶이면 오른쪽, 쪼개지면 왼쪽으로. 다음 [자막 만들기]부터 적용됩니다."
+                : "화자 수를 " + _speakerCount.SelectedIndex + "명으로 정해 두어 민감도는 쓰지 않습니다.";
             UpdateThresholdText();
         }
 
@@ -305,129 +308,9 @@ namespace FolderssVoice
             var missing = ModelCatalog.Missing(LiveCaptionSettings.ModelFolder(_m), files);
             _speakerModelState.Text = missing.Count == 0
                 ? "✓ 설치됨 — " + string.Join(", ", files.Select(f => f.Name))
-                : "설치 안 됨: " + string.Join(", ", missing.Select(f => f.Name)) + " — [설치] 탭의 '화자 나누기'에서 받습니다(처음 [자막 만들기]를 누를 때 받아도 됨, "
-                    + Math.Max(1, missing.Sum(f => f.Size) / 1048576) + "MB).";
-        }
-
-        // ───────────────────────── 설치 ─────────────────────────
-
-        /// <summary>설치 목록 한 줄: 모델 한 벌(파일 여러 개일 수 있음).</summary>
-        private sealed class InstallItem
-        {
-            public string Name, Use;
-            public ModelFile[] Files;
-            public Ellipse Dot;
-            public TextBlock State;
-            public Button Button;
-        }
-
-        private readonly List<InstallItem> _installItems = new List<InstallItem>();
-        private TextBlock _installSummary, _installResult;
-
-        private void BuildInstall(Panel panel)
-        {
-            _installItems.Clear();      // 설정 창을 다시 열면 같은 페이지 객체로 화면을 새로 만든다
-            var title = new TextBlock { Text = "모델 설치", FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 0, 0, 6) };
-            title.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
-            panel.Children.Add(title);
-            panel.Children.Add(Note("이 PC에서 돌리는 모델입니다. [받기]는 huggingface.co에서 받습니다(소리는 보내지 않음). 인터넷이 막힌 PC는 [모델 폴더 열기]로 다른 PC에서 받은 파일을 넣으세요(파일 이름이 같아야 함)."));
-            _installSummary = new TextBlock { Margin = new Thickness(0, 10, 0, 4), FontWeight = FontWeights.SemiBold };
-            _installSummary.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
-            AutomationProperties.SetAutomationId(_installSummary, "InstallSummary");
-            panel.Children.Add(_installSummary);
-
-            var grid = new Grid { Margin = new Thickness(0, 4, 0, 4) };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(104) });                    // 상태
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });   // 이름·용도
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });                          // 크기
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(84) });                     // 버튼
-            var items = new[]
-            {
-                new InstallItem { Name = "한국어 스트리밍 Zipformer", Use = "실시간 자막 — 이 PC 엔진에 필요(1단계)", Files = ModelCatalog.KoreanStreaming },
-                new InstallItem { Name = "Whisper small (OpenAI)", Use = "실시간 자막 보정(기본) · 자막 만들기(기본)", Files = ModelCatalog.WhisperSmall.Files.ToArray() },
-                new InstallItem { Name = "SenseVoice (Alibaba)", Use = "실시간 자막 보정 · 자막 만들기 — 라이선스 확인 필요", Files = ModelCatalog.SenseVoice.Files.ToArray() },
-                new InstallItem { Name = "화자 나누기 (pyannote · ERes2NetV2)", Use = "자막 만들기에 필요(누가 말했는지 구분)", Files = new[] { ModelCatalog.Segmentation, ModelCatalog.Embedding } },
-            };
-            int row = 0;
-            foreach (var it in items)
-            {
-                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                var state = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 6, 8, 6) };
-                it.Dot = new Ellipse { Width = 9, Height = 9, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
-                it.State = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
-                it.State.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
-                AutomationProperties.SetAutomationId(it.State, "InstallState" + row);
-                state.Children.Add(it.Dot);
-                state.Children.Add(it.State);
-                Place(grid, state, row, 0);
-
-                var name = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 6, 8, 6) };
-                var n = new TextBlock { Text = it.Name, TextWrapping = TextWrapping.Wrap };
-                n.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
-                name.Children.Add(n);
-                name.Children.Add(Note(it.Use));
-                Place(grid, name, row, 1);
-
-                var size = new TextBlock { Text = Math.Max(1, it.Files.Sum(f => f.Size) / 1048576) + "MB", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
-                size.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryText");
-                Place(grid, size, row, 2);
-
-                var item = it;
-                it.Button = new Button { Content = "받기", Padding = new Thickness(10, 1, 10, 1), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
-                AutomationProperties.SetAutomationId(it.Button, "InstallDownload" + row);
-                it.Button.Click += (o, e) => DownloadClick(item.Button, item.State, () => ModelCatalog.Missing(LiveCaptionSettings.ModelFolder(_m), item.Files));
-                Place(grid, it.Button, row, 3);
-                _installItems.Add(it);
-                row++;
-            }
-            panel.Children.Add(grid);
-
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
-            var open = new Button { Content = "모델 폴더 열기", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 6, 0) };
-            var refresh = new Button { Content = "새로 고침", Padding = new Thickness(10, 2, 10, 2), ToolTip = "모델 폴더에 직접 넣은 파일을 다시 확인합니다." };
-            AutomationProperties.SetAutomationId(open, "InstallOpenFolder");
-            AutomationProperties.SetAutomationId(refresh, "InstallRefresh");
-            open.Click += (o, e) => OpenModelFolder(_installResult);
-            refresh.Click += (o, e) => UpdateInstallList();
-            buttons.Children.Add(open);
-            buttons.Children.Add(refresh);
-            panel.Children.Add(buttons);
-            _installResult = Note("");
-            _installResult.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
-            AutomationProperties.SetAutomationId(_installResult, "InstallResult");
-            panel.Children.Add(_installResult);
-            panel.Children.Add(Note("외부 서버 모델(예: Groq의 whisper-large-v3)은 서버에서 돌아 이 PC에 설치하지 않습니다 — [외부 서버] 탭에서 등록합니다. "
-                + "프로그램(받아쓰기 작업 프로세스)은 플러그인에 들어 있어 따로 설치하지 않습니다."));
-            UpdateInstallList();
-        }
-
-        private static void Place(Grid grid, UIElement e, int row, int column)
-        {
-            Grid.SetRow(e, row);
-            Grid.SetColumn(e, column);
-            grid.Children.Add(e);
-        }
-
-        /// <summary>줄마다 설치됨(초록 점) / 일부만 / 설치 안 됨(주황 점)과 [받기]. 받는 중이면 그 줄은 진행률을 쓰므로 건드리지 않는다.</summary>
-        private void UpdateInstallList()
-        {
-            if (_installSummary == null)
-                return;
-            string folder = LiveCaptionSettings.ModelFolder(_m);
-            int installed = 0;
-            foreach (var it in _installItems)
-            {
-                int missing = ModelCatalog.Missing(folder, it.Files).Count;
-                bool ok = missing == 0;
-                if (ok)
-                    installed++;
-                if (_downloading != null && _activeDownload == it.Button)
-                    continue;
-                it.State.Text = ok ? "설치됨" : missing == it.Files.Length ? "설치 안 됨" : "일부만 (" + (it.Files.Length - missing) + "/" + it.Files.Length + ")";
-                it.Dot.Fill = ok ? Brushes.SeaGreen : Brushes.DarkOrange;
-                it.Button.Visibility = ok ? Visibility.Hidden : Visibility.Visible;
-            }
-            _installSummary.Text = "설치됨 " + installed + " / " + _installItems.Count;
+                : "설치 안 됨 (" + Math.Max(1, missing.Sum(f => f.Size) / 1048576) + "MB) — [설치] 탭에서 받습니다.";
+            Tip(_speakerModelState, missing.Count == 0 ? "[설치] 탭의 '화자 나누기'와 같은 모델입니다."
+                : "없는 파일: " + string.Join(", ", missing.Select(f => f.Name)) + "\n[설치] 탭의 '화자 나누기'에서 받거나, 처음 [자막 만들기]를 누를 때 받아도 됩니다.");
         }
 
         private void BuildContextAndWindows(Panel panel)
@@ -441,9 +324,7 @@ namespace FolderssVoice
                 _context.Items.Add(n == 0 ? "0 — 넣지 않음 (기본)" : n + "개");
             _context.SelectedIndex = LiveCaptionPanel.ContextCaptions(_m);
             panel.Children.Add(_context);
-            _contextNote = Note("실시간 자막 엔진이 '서버'일 때만 씁니다(이 PC·Windows 엔진은 문맥을 쓰지 않음). 말 조각을 보낼 때 바로 앞에서 받아쓴 글 몇 개를 함께 보내 서버가 낱말을 이어 맞추게 합니다(최대 " + LiveCaptioner.MaxPromptChars + "자).\n"
-                + "혼자 하는 발표·낭독처럼 이어지는 말에서는 나아질 수 있지만, 여러 사람 대화나 주제가 바뀌면 그쪽으로 끌려가 오히려 나빠집니다(합성 4명 대화 12.5% → 37.6%). "
-                + "실시간 자막을 다시 켤 때부터 적용됩니다.");
+            _contextNote = Note("서버 엔진만 씁니다. 여러 사람 대화에서는 오히려 나빠질 수 있습니다.", ContextTip);
             panel.Children.Add(_contextNote);
             _liveEngine.SelectionChanged += (o, e) => UpdateContextEnabled();
             UpdateContextEnabled();
@@ -457,10 +338,10 @@ namespace FolderssVoice
             _windowsDictation.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
             AutomationProperties.SetAutomationId(_windowsDictation, "WindowsDictationAllowed");
             panel.Children.Add(_windowsDictation);
-            panel.Children.Add(Note("음성 관리자 실시간 자막의 'Windows 음성 인식' 엔진은 Windows가 마이크 소리를 Microsoft 온라인 음성 인식으로 보내 처리합니다. "
-                + "Windows 설정 > 개인 정보 > 음성의 '온라인 음성 인식'도 켜져 있어야 하고, Windows 설정 > 시간 및 언어 > 음성에 받아쓸 언어가 설치되어 있어야 합니다"
-                + "(Windows 음성 인식 팩에는 한국어가 없습니다 — 한국어는 '이 PC' 엔진을 쓰세요). "
-                + "허용해도 실시간 자막을 그 엔진으로 켠 동안만 듣습니다."));
+            const string windowsTip = "Windows 설정 > 개인 정보 > 음성의 '온라인 음성 인식'도 켜야 하고, 시간 및 언어 > 음성에 받아쓸 언어가 있어야 합니다.\n"
+                + "Windows 음성 인식에는 한국어가 없습니다 — 한국어는 '이 PC' 엔진을 쓰세요.\n허용해도 실시간 자막을 그 엔진으로 켠 동안만 듣습니다.";
+            Tip(_windowsDictation, windowsTip);
+            panel.Children.Add(Note("이 엔진은 마이크 소리를 Microsoft 온라인 음성 인식으로 보냅니다.", windowsTip));
         }
 
         // ───────────────────────── 외부 서버 ─────────────────────────
@@ -470,10 +351,10 @@ namespace FolderssVoice
             var title = new TextBlock { Text = "외부 인식 서버 (OpenAI 호환)", FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 0, 0, 6) };
             title.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
             panel.Children.Add(title);
-            panel.Children.Add(Note("받아쓰기를 이 PC의 모델 대신 서버에 맡깁니다. 여러 서버를 등록해 두고 골라 씁니다.\n"
-                + "· 자막 만들기: 자막 칸의 모델 목록에 '서버: 이름'으로 나옵니다(화자 나누기는 이 PC, 줄마다 잘라낸 소리만 보냄).\n"
-                + "· 실시간 자막: [실시간 자막] 탭의 엔진에서 '서버: 이름'을 고르면 말 구간마다 소리를 그 서버로 보냅니다.\n"
-                + "등록하지 않거나 전송을 허용하지 않으면 소리는 PC 밖으로 나가지 않습니다."));
+            const string serversTip = "받아쓰기를 이 PC 모델 대신 서버에 맡깁니다.\n"
+                + "· 자막 만들기: 모델 목록에 '서버: 이름'으로 나옵니다(화자 나누기는 이 PC, 줄마다 잘라낸 소리만 보냄).\n"
+                + "· 실시간 자막: 엔진에서 '서버: 이름'을 고르면 말 구간마다 소리를 보냅니다.";
+            panel.Children.Add(Note("전송을 허용한 서버로만 소리를 보냅니다. 없으면 PC 밖으로 나가지 않습니다.", serversTip));
 
             _serverList = new ListBox { Height = 96, Margin = new Thickness(0, 8, 0, 4), DisplayMemberPath = null };
             _serverList.SetResourceReference(Control.BackgroundProperty, "ControlBackground");
@@ -483,6 +364,7 @@ namespace FolderssVoice
             foreach (var srv in _servers)
                 _serverList.Items.Add(srv);
             _serverList.SelectionChanged += (o, e) => LoadServerFields();
+            Tip(_serverList, serversTip);
             panel.Children.Add(_serverList);
 
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
@@ -507,7 +389,7 @@ namespace FolderssVoice
 
             _serverEditor = new StackPanel();
             _name = Field(_serverEditor, "이름 (선택 항목에 보일 이름)", "", "ApiName", "예: 사내 Whisper");
-            _url = Field(_serverEditor, "서버 주소", "", "ApiUrl", "예: http://서버:11800/v1  — 뒤에 /audio/transcriptions 를 붙여 요청합니다");
+            _url = Field(_serverEditor, "서버 주소", "", "ApiUrl", "예: http://서버:11800/v1 (/audio/transcriptions를 붙여 요청)");
             _model = Field(_serverEditor, "모델 이름 (비우면 whisper-1)", "", "ApiModel", "요청의 model 필드로 보냅니다");
             _serverEditor.Children.Add(Label("API 키 (필요 없는 서버면 비움)"));
             _key = new PasswordBox { Margin = new Thickness(0, 2, 0, 2) };
@@ -517,15 +399,19 @@ namespace FolderssVoice
             _key.SetResourceReference(PasswordBox.CaretBrushProperty, "PrimaryText");
             AutomationProperties.SetAutomationId(_key, "ApiKey");
             _serverEditor.Children.Add(_key);
-            _serverEditor.Children.Add(Note("키는 Windows 계정으로 암호화해 저장합니다(다른 PC로 설정을 복사하면 다시 입력해야 합니다)."));
+            const string keyTip = "다른 PC로 설정을 복사하면 다시 입력해야 합니다.";
+            Tip(_key, keyTip);
+            _serverEditor.Children.Add(Note("키는 Windows 계정으로 암호화해 저장합니다.", keyTip));
             var allowText = new TextBlock { Text = "이 서버로 소리(잘라낸 녹음·실시간 자막의 말 구간)를 전송하는 것을 허용합니다", TextWrapping = TextWrapping.Wrap };
             allowText.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
             _allowed = new CheckBox { Margin = new Thickness(0, 12, 0, 4), Content = allowText };
             _allowed.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
             AutomationProperties.SetAutomationId(_allowed, "ApiAllowed");
+            const string allowTip = "허용해도 자동으로 보내지 않습니다. 이 서버를 골라 [자막 만들기]를 누르거나 실시간 자막 엔진으로 켤 때만 보냅니다.\n"
+                + "http:// 주소는 암호화되지 않습니다 — 사내망 서버에만 쓰세요.";
+            Tip(_allowed, allowTip);
             _serverEditor.Children.Add(_allowed);
-            _serverEditor.Children.Add(Note("허용해도 자동으로 보내지 않습니다. 이 서버를 골라 [자막 만들기]를 누르거나 실시간 자막 엔진으로 켤 때만 보냅니다.\n"
-                + "http:// 주소는 암호화되지 않습니다 — 사내망 서버에만 쓰세요."));
+            _serverEditor.Children.Add(Note("고른 때만 보냅니다. http:// 주소는 암호화되지 않습니다.", allowTip));
             panel.Children.Add(_serverEditor);
 
             _name.TextChanged += (o, e) => StoreServerFields();
@@ -559,7 +445,7 @@ namespace FolderssVoice
             _serverEditor.IsEnabled = srv != null;
             _serverEditor.Opacity = srv != null ? 1 : 0.5;
             _serverRemove.IsEnabled = _serverTest.IsEnabled = srv != null;
-            _serverTestResult.Text = _servers.Count == 0 ? "등록한 서버가 없습니다 — [추가]를 눌러 서버를 등록하세요." : "";
+            _serverTestResult.Text = _servers.Count == 0 ? "등록한 서버가 없습니다 — [추가]로 등록하세요." : "";
         }
 
         private void StoreServerFields()
@@ -634,16 +520,19 @@ namespace FolderssVoice
             var title = new TextBlock { Text = "실시간 자막", FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 0, 0, 6) };
             title.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
             panel.Children.Add(title);
-            panel.Children.Add(Note("음성 관리자 화면에는 '실시간 자막' 스위치만 있습니다. 받아쓰는 엔진과 보정은 여기서 고릅니다(저장하면 켜져 있는 자막도 새 설정으로 다시 시작)."));
+            panel.Children.Add(Note("저장하면 켜져 있는 자막도 새 설정으로 다시 시작합니다.", "음성 관리자 화면에는 '실시간 자막' 스위치만 있고, 엔진·보정은 여기서 고릅니다."));
 
             panel.Children.Add(Label("엔진"));
             _liveEngine = Combo("LiveCaptionEngine", 320);
             _wantedEngine = LiveCaptionSettings.Engine(_m);
             _wantedServer = LiveCaptionSettings.Engine(_m) == LiveCaptionSettings.EngineServer ? LiveCaptionSettings.Server(_m).Id : null;
             RefreshEngineChoices();
+            const string engineTip = "이 PC: sherpa-onnx가 아래 모델을 이 PC에서 돌립니다(소리를 밖으로 보내지 않음).\n"
+                + "서버: [외부 서버] 탭에서 전송을 허용한 서버마다 나옵니다(이 PC 모델·보정은 쓰지 않음).\n"
+                + "Windows: 아래에서 허용해야 켤 수 있습니다(소리를 Microsoft로 보냄).";
+            Tip(_liveEngine, engineTip);
             panel.Children.Add(_liveEngine);
-            panel.Children.Add(Note("이 PC: sherpa-onnx가 아래 모델을 이 PC에서 돌립니다 — 소리를 밖으로 보내지 않습니다.\n"
-                + "서버: [외부 서버] 탭에 등록하고 전송을 허용한 서버마다 '서버: 이름'이 나옵니다(이 PC 모델·보정은 쓰지 않음). Windows는 아래에서 허용해야 켤 수 있습니다."));
+            panel.Children.Add(Note("이 PC는 소리를 보내지 않고, 서버·Windows는 소리를 밖으로 보냅니다.", engineTip));
 
             panel.Children.Add(Label("받아쓰기 모델 — 실시간 자막에 필요 (이 PC 엔진, 1단계)"));
             var model = new TextBlock { Text = LiveCaptionSettings.LocalModelLabel, Margin = new Thickness(0, 0, 0, 2), TextWrapping = TextWrapping.Wrap };
@@ -652,16 +541,17 @@ namespace FolderssVoice
             panel.Children.Add(model);
             panel.Children.Add(ModelRow(out _baseState, out _baseDownload, "LiveCaptionBaseState", "LiveCaptionDownloadBase",
                 () => LocalLiveEngine.MissingModels(LiveCaptionSettings.ModelFolder(_m))));
-            panel.Children.Add(Note("말하는 동안 글을 바로 보여 주고, 쉼 0.5초에서 문장을 확정합니다. 한국어 전용."));
+            panel.Children.Add(Note("말하는 동안 바로 보여 주고 0.5초 쉬면 확정합니다. 한국어 전용."));
 
             panel.Children.Add(Label("보정 모델 — 선택, 정확도 보정 (이 PC 엔진, 2단계)"));
             _liveRefine = Combo("LiveCaptionRefine", 260);
             foreach (var key in new[] { LiveCaptionSettings.RefineNone }.Concat(LiveCaptionSettings.RefineModels.Select(x => x.Key)))
                 _liveRefine.Items.Add(new Choice { Key = key, Label = LiveCaptionSettings.RefineLabel(key) });
             _liveRefine.SelectedItem = _liveRefine.Items.Cast<Choice>().First(c => c.Key == LiveCaptionSettings.RefineKey(_m));
+            Tip(_liveRefine, "시험에서 글자 오류 18% → 10%. 메모리·CPU를 더 씁니다.");
             panel.Children.Add(_liveRefine);
             panel.Children.Add(ModelRow(out _refineState, out _refineDownload, "LiveCaptionRefineState", "LiveCaptionDownloadRefine", RefineMissing));
-            panel.Children.Add(Note("말이 끝나면 그 소리를 이 모델로 다시 받아써 약 1초 뒤 글을 바꿉니다(시험에서 글자 오류 18% → 10%). 메모리·CPU를 더 씁니다."));
+            panel.Children.Add(Note("말이 끝나면 다시 받아써 약 1초 뒤 고칩니다(메모리·CPU 더 씀).", "시험에서 글자 오류 18% → 10%."));
 
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
             _download = new Button { Content = "필요한 모델 모두 받기", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 6, 0) };
@@ -669,11 +559,11 @@ namespace FolderssVoice
             _download.Click += (o, e) => DownloadClick(_download, _modelState,
                 () => LiveCaptionSettings.MissingFor(LiveCaptionSettings.ModelFolder(_m), SelectedEngine, SelectedRefine));
             _openModels = new Button { Content = "모델 폴더 열기", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(6, 0, 0, 0),
-                ToolTip = "인터넷이 막힌 PC는 다른 PC에서 받은 모델 파일을 이 폴더에 넣으면 됩니다(파일 이름이 같아야 함)." };
+                ToolTip = "인터넷이 막힌 PC는 다른 PC에서 받은 모델 파일을 넣으세요(파일 이름이 같아야 함)." };
             AutomationProperties.SetAutomationId(_openModels, "LiveCaptionOpenModels");
             _openModels.Click += (o, e) => OpenModelFolder(_testResult);
             _test = new Button { Content = "테스트", Padding = new Thickness(10, 2, 10, 2),
-                ToolTip = "고른 엔진이 동작하는지 확인합니다(마이크는 쓰지 않음). 이 PC: 모델을 올려 봄 / 서버: 무음 1초를 보내 응답 확인 / Windows: 설치된 언어 확인" };
+                ToolTip = "고른 엔진이 동작하는지 확인합니다(마이크는 쓰지 않음).\n이 PC: 모델을 올려 봄 / 서버: 무음 1초를 보내 응답 확인 / Windows: 설치된 언어 확인" };
             AutomationProperties.SetAutomationId(_test, "LiveCaptionTest");
             _test.Click += (o, e) => { if (_testing == null) RunTest(); else _testing.Cancel(); };
             row.Children.Add(_download);
@@ -703,13 +593,17 @@ namespace FolderssVoice
             return c;
         }
 
+        private static readonly string ContextTip = "말 조각을 보낼 때 바로 앞 글 몇 개를 함께 보내 서버가 낱말을 이어 맞추게 합니다(최대 " + LiveCaptioner.MaxPromptChars + "자).\n"
+            + "발표·낭독에서는 나아질 수 있지만 여러 사람 대화나 주제가 바뀌면 나빠집니다(합성 4명 대화 12.5% → 37.6%).\n"
+            + "이 PC·Windows 엔진은 쓰지 않음. 실시간 자막을 다시 켤 때부터 적용됩니다.";
+
         /// <summary>문맥 설정은 서버 엔진에만 — 다른 엔진이면 흐리게(값은 그대로 저장).</summary>
         private void UpdateContextEnabled()
         {
             bool server = SelectedEngine == LiveCaptionSettings.EngineServer;
             _context.IsEnabled = server;
             _contextLabel.Opacity = server ? 1 : 0.5;
-            _context.ToolTip = server ? null : "실시간 자막 엔진이 '서버'일 때만 씁니다.";
+            _context.ToolTip = server ? ContextTip : "실시간 자막 엔진이 '서버'일 때만 씁니다.";
         }
 
         private string SelectedEngine { get { return (_liveEngine.SelectedItem as Choice)?.Key ?? LiveCaptionSettings.EngineLocal; } }
@@ -757,7 +651,9 @@ namespace FolderssVoice
             _modelState.Text = !local ? ""
                 : language != null ? language
                 : missing.Count == 0 ? "모델: 준비됨"
-                : "모델: " + string.Join(", ", missing.Select(f => f.Name)) + " 없음 — 모델 옆 [받기]나 [필요한 모델 모두 받기]로 huggingface.co에서 받습니다(" + Math.Max(1, missing.Sum(f => f.Size) / 1048576) + "MB, 소리는 보내지 않음).";
+                : "모델: " + Math.Max(1, missing.Sum(f => f.Size) / 1048576) + "MB 없음 — [받기]로 huggingface.co에서 받습니다.";
+            _modelState.ToolTip = local && language == null && missing.Count > 0
+                ? "없는 파일: " + string.Join(", ", missing.Select(f => f.Name)) + "\n모델 옆 [받기]나 [필요한 모델 모두 받기]로 받습니다(소리는 보내지 않음)." : null;
         }
 
         private List<ModelFile> RefineMissing()
@@ -804,6 +700,8 @@ namespace FolderssVoice
 
         private void DownloadClick(Button button, TextBlock progress, Func<List<ModelFile>> missing)
         {
+            if (_benchmarking != null)
+                return;     // 성능 측정 중에는 받지 않는다(모델 파일을 쓰는 중)
             if (_downloading != null)
             {
                 if (_activeDownload == button)
@@ -844,6 +742,8 @@ namespace FolderssVoice
                 if (b != button)
                     b.IsEnabled = false;
             _liveEngine.IsEnabled = _liveRefine.IsEnabled = _test.IsEnabled = false;
+            if (_benchButton != null)
+                _benchButton.IsEnabled = false;
             progress.Text = "모델 받는 중…";
             try
             {
@@ -861,14 +761,17 @@ namespace FolderssVoice
                     }));
                 }, cts.Token);
                 result.Text = "모델을 받았습니다.";
+                result.ToolTip = null;
             }
             catch (OperationCanceledException)
             {
                 result.Text = "모델 받기를 취소했습니다.";
+                result.ToolTip = null;
             }
             catch (Exception ex)
             {
-                result.Text = "모델을 받지 못했습니다: " + ex.Message + " — 인터넷이 막혀 있으면 [모델 폴더 열기]로 다른 PC에서 받은 파일을 넣으세요.";
+                result.Text = "모델을 받지 못했습니다: " + ex.Message;
+                result.ToolTip = "인터넷이 막혀 있으면 [모델 폴더 열기]로 다른 PC에서 받은 파일을 넣으세요.";
             }
             finally
             {
@@ -966,11 +869,21 @@ namespace FolderssVoice
             return t;
         }
 
-        private static TextBlock Note(string text)
+        /// <summary>설명 한 줄(작은 회색 글). 더 알아야 할 것은 <paramref name="tip"/>(툴팁)으로.</summary>
+        private static TextBlock Note(string text, string tip = null)
         {
             var t = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 11 };
             t.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryText");
+            if (tip != null)
+                Tip(t, tip);
             return t;
+        }
+
+        /// <summary>긴 툴팁도 읽을 시간이 있게 오래 보인다.</summary>
+        private static void Tip(FrameworkElement e, string tip)
+        {
+            e.ToolTip = tip;
+            ToolTipService.SetShowDuration(e, 60000);
         }
     }
 }
