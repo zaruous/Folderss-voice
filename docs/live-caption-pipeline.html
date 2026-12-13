@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>실시간 자막 처리 과정 — Folderss 녹음기</title>
+<style>
+  :root { --ink:#1d2433; --sub:#5b6577; --line:#c9d1de; --a:#2f6fdb; --b:#0f8a6c; --c:#b5651d; --d:#7b4bc4; --bg:#f6f8fb; }
+  body { margin:0; font-family:"Segoe UI","Malgun Gothic",sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width:1240px; margin:0 auto; padding:28px 24px 60px; }
+  h1 { font-size:24px; margin:0 0 4px; }
+  .lead { color:var(--sub); margin:0 0 20px; }
+  h2 { font-size:18px; margin:36px 0 10px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; }
+  svg text { font-family:"Segoe UI","Malgun Gothic",sans-serif; }
+  table { border-collapse:collapse; width:100%; background:#fff; }
+  th, td { border:1px solid var(--line); padding:7px 10px; text-align:left; font-size:14px; vertical-align:top; }
+  th { background:#eef2f8; }
+  td.t { font-family:Consolas,monospace; white-space:nowrap; color:var(--sub); }
+  .tag { display:inline-block; padding:1px 7px; border-radius:9px; font-size:12px; color:#fff; }
+  .p { background:var(--b); } .f { background:var(--b); } .r { background:var(--c); }
+  .note { border-left:4px solid var(--c); background:#fff8f0; padding:10px 14px; border-radius:6px; margin-top:12px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  code { font-family:Consolas,monospace; background:#eef2f8; padding:0 4px; border-radius:4px; }
+</style>
+</head>
+<body>
+<main>
+<h1>실시간 자막 처리 과정</h1>
+<p class="lead">엔진 "이 PC" + 보정 "Whisper small" 기준. 녹음기 앱과 작업 프로세스(<code>FolderssVoice.Worker listen</code>)가 표준 입출력으로 주고받고, 작업 프로세스 안에서 1단계(스트리밍)와 2단계(보정)가 따로 돈다.</p>
+
+<div class="card">
+<svg viewBox="0 0 1200 1010" width="100%" role="img" aria-label="실시간 자막 처리 흐름도">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4a5568"/></marker>
+    <marker id="arB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0f8a6c"/></marker>
+    <marker id="arC" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b5651d"/></marker>
+  </defs>
+  <style>
+    .lane { stroke:#c9d1de; stroke-width:1; }
+    .lt { font-size:14px; font-weight:700; }
+    .bx { fill:#fff; stroke-width:1.6; rx:9; }
+    .h { font-size:14.5px; font-weight:700; fill:#1d2433; }
+    .s { font-size:12.2px; fill:#5b6577; }
+    .ln { stroke:#4a5568; stroke-width:1.6; fill:none; }
+    .lnB { stroke:#0f8a6c; stroke-width:1.8; fill:none; }
+    .lnC { stroke:#b5651d; stroke-width:1.8; fill:none; stroke-dasharray:6 4; }
+    .lab { font-size:12px; fill:#4a5568; }
+    .labB { font-size:12px; fill:#0f8a6c; font-weight:600; }
+    .labC { font-size:12px; fill:#b5651d; font-weight:600; }
+  </style>
+
+  <!-- lanes -->
+  <rect x="0" y="0" width="1200" height="215" fill="#eef4ff" class="lane"/>
+  <text x="14" y="24" class="lt" fill="#2f6fdb">① 녹음기 앱 (Folderss 플러그인)</text>
+  <rect x="0" y="235" width="1200" height="225" fill="#ecf8f4" class="lane"/>
+  <text x="14" y="259" class="lt" fill="#0f8a6c">② 작업 프로세스 — 1단계: 한국어 스트리밍 Zipformer (sherpa-onnx)</text>
+  <rect x="0" y="480" width="1200" height="205" fill="#fdf3ea" class="lane"/>
+  <text x="14" y="504" class="lt" fill="#b5651d">③ 작업 프로세스 — 2단계 스레드: Whisper small 보정</text>
+  <rect x="0" y="705" width="1200" height="305" fill="#f4effc" class="lane"/>
+  <text x="14" y="729" class="lt" fill="#7b4bc4">④ 화면 — 실시간 자막 패널</text>
+
+  <!-- lane 1 -->
+  <rect x="40" y="55" width="170" height="100" class="bx" stroke="#2f6fdb"/>
+  <text x="125" y="88" text-anchor="middle" class="h">🎤 마이크</text>
+  <text x="125" y="110" text-anchor="middle" class="s">Windows 장치</text>
+  <text x="125" y="128" text-anchor="middle" class="s">(오디오 향상 설정 영향)</text>
+
+  <rect x="250" y="55" width="210" height="100" class="bx" stroke="#2f6fdb"/>
+  <text x="355" y="88" text-anchor="middle" class="h">모니터링 · 녹음</text>
+  <text x="355" y="110" text-anchor="middle" class="s">48kHz 소리 → 녹음 파일</text>
+  <text x="355" y="128" text-anchor="middle" class="s">같은 소리를 자막에도 보냄</text>
+
+  <rect x="500" y="55" width="250" height="100" class="bx" stroke="#2f6fdb"/>
+  <text x="625" y="88" text-anchor="middle" class="h">전송 큐 (LocalLiveEngine)</text>
+  <text x="625" y="110" text-anchor="middle" class="s">0.1초 조각으로 작업 프로세스에</text>
+  <text x="625" y="128" text-anchor="middle" class="s">추적: 보낸·버린 수, peak/rms</text>
+
+  <rect x="900" y="55" width="260" height="100" class="bx" stroke="#2f6fdb" stroke-dasharray="5 4"/>
+  <text x="1030" y="88" text-anchor="middle" class="h">⚙ 설정 &gt; 녹음기</text>
+  <text x="1030" y="110" text-anchor="middle" class="s">엔진(이 PC)·보정 모델(Whisper)</text>
+  <text x="1030" y="128" text-anchor="middle" class="s">→ 작업 프로세스 시작 인자</text>
+
+  <path d="M210,105 H248" class="ln" marker-end="url(#ar)"/>
+  <path d="M460,105 H498" class="ln" marker-end="url(#ar)"/>
+  <path d="M900,105 H752" class="ln" stroke-dasharray="4 4" marker-end="url(#ar)"/>
+  <!-- stdin -->
+  <path d="M625,155 V190 H115 V298" class="ln" marker-end="url(#ar)"/>
+  <text x="300" y="184" class="lab">표준 입력: float32 소리 (0.1초씩)</text>
+
+  <!-- lane 2 -->
+  <rect x="40" y="300" width="150" height="120" class="bx" stroke="#0f8a6c"/>
+  <text x="115" y="335" text-anchor="middle" class="h">앞 무음 1초</text>
+  <text x="115" y="357" text-anchor="middle" class="s">시작 때 한 번</text>
+  <text x="115" y="375" text-anchor="middle" class="s">(첫 낱말 누락 방지)</text>
+
+  <rect x="220" y="300" width="190" height="120" class="bx" stroke="#0f8a6c"/>
+  <text x="315" y="335" text-anchor="middle" class="h">자동 크기 맞춤</text>
+  <text x="315" y="357" text-anchor="middle" class="s">말소리 최대 → -6dBFS</text>
+  <text x="315" y="375" text-anchor="middle" class="s">키우기 최대 +20dB</text>
+  <text x="315" y="393" text-anchor="middle" class="s">말소리일 때만 크기 잼</text>
+
+  <rect x="440" y="300" width="220" height="120" class="bx" stroke="#0f8a6c"/>
+  <text x="550" y="335" text-anchor="middle" class="h">Zipformer 스트리밍</text>
+  <text x="550" y="357" text-anchor="middle" class="s">내부 16kHz, 쌓이는 대로 풀기</text>
+  <text x="550" y="375" text-anchor="middle" class="s">글이 바뀔 때마다 partial</text>
+  <text x="550" y="393" text-anchor="middle" class="s">지난 확정 뒤 소리는 따로 모음</text>
+
+  <rect x="690" y="300" width="200" height="120" class="bx" stroke="#0f8a6c"/>
+  <text x="790" y="335" text-anchor="middle" class="h">끝점 판단</text>
+  <text x="790" y="357" text-anchor="middle" class="s">말 뒤 쉼 0.5초</text>
+  <text x="790" y="375" text-anchor="middle" class="s">말 없이 2.4초 → 비움</text>
+  <text x="790" y="393" text-anchor="middle" class="s">20초 넘게 이어지면 끊음</text>
+
+  <rect x="920" y="300" width="240" height="120" class="bx" stroke="#0f8a6c"/>
+  <text x="1040" y="335" text-anchor="middle" class="h">확정 final</text>
+  <text x="1040" y="357" text-anchor="middle" class="s">번호(id)·시작/끝 시각</text>
+  <text x="1040" y="375" text-anchor="middle" class="s">소리는 끝 0.6초 빼고 2단계로</text>
+  <text x="1040" y="393" text-anchor="middle" class="s">(0.6초는 다음 문장 앞에)</text>
+
+  <path d="M190,360 H218" class="ln" marker-end="url(#ar)"/>
+  <path d="M410,360 H438" class="ln" marker-end="url(#ar)"/>
+  <path d="M660,360 H688" class="ln" marker-end="url(#ar)"/>
+  <path d="M890,360 H918" class="ln" marker-end="url(#ar)"/>
+  <text x="896" y="350" class="lab">끝</text>
+
+  <!-- lane 3 -->
+  <rect x="900" y="535" width="260" height="110" class="bx" stroke="#b5651d"/>
+  <text x="1030" y="568" text-anchor="middle" class="h">대기열</text>
+  <text x="1030" y="590" text-anchor="middle" class="s">최대 3개, 넘치면 오래된 것 버림</text>
+  <text x="1030" y="608" text-anchor="middle" class="s">0.4초 미만은 건너뜀</text>
+
+  <rect x="640" y="535" width="220" height="110" class="bx" stroke="#b5651d"/>
+  <text x="750" y="568" text-anchor="middle" class="h">Whisper small (int8)</text>
+  <text x="750" y="590" text-anchor="middle" class="s">그 문장 소리만 다시 받아씀</text>
+  <text x="750" y="608" text-anchor="middle" class="s">한국어 고정 · 0.6~1.3초</text>
+  <text x="750" y="626" text-anchor="middle" class="s">1단계 글은 넣지 않음</text>
+
+  <rect x="370" y="535" width="230" height="110" class="bx" stroke="#b5651d"/>
+  <text x="485" y="568" text-anchor="middle" class="h">거르기 (Plausible)</text>
+  <text x="485" y="590" text-anchor="middle" class="s">빈 글·1단계와 같음 → 버림</text>
+  <text x="485" y="608" text-anchor="middle" class="s">"(끝)"·"감사합니다" → 버림</text>
+  <text x="485" y="626" text-anchor="middle" class="s">초당 8자+4 초과·너무 짧음 → 버림</text>
+
+  <rect x="100" y="535" width="230" height="110" class="bx" stroke="#b5651d"/>
+  <text x="215" y="568" text-anchor="middle" class="h">revise</text>
+  <text x="215" y="590" text-anchor="middle" class="s">괄호 부분 빼고</text>
+  <text x="215" y="608" text-anchor="middle" class="s">같은 번호(id)로 보냄</text>
+
+  <path d="M1040,420 V533" class="lnC" marker-end="url(#arC)"/>
+  <text x="1048" y="490" class="labC">문장 소리 + id + 1단계 글</text>
+  <path d="M900,590 H862" class="ln" marker-end="url(#ar)"/>
+  <path d="M640,590 H602" class="ln" marker-end="url(#ar)"/>
+  <path d="M370,590 H332" class="ln" marker-end="url(#ar)"/>
+  <path d="M600,612 Q620,650 750,646" class="ln" stroke-dasharray="3 3" fill="none"/>
+  <text x="560" y="668" class="lab">1단계 글은 비교에만 사용</text>
+
+  <!-- stdout label -->
+  <text x="600" y="700" text-anchor="middle" class="lab">표준 출력: JSON 한 줄씩 — ready · partial · final · revise · error   /   표준 오류: TRACE 줄 (개발용 추적)</text>
+
+  <!-- lane 4 -->
+  <rect x="440" y="760" width="220" height="110" class="bx" stroke="#7b4bc4"/>
+  <text x="550" y="793" text-anchor="middle" class="h">말하는 중 글</text>
+  <text x="550" y="815" text-anchor="middle" class="s">글 끝에 기울임으로 표시</text>
+  <text x="550" y="833" text-anchor="middle" class="s">계속 바뀜</text>
+
+  <rect x="920" y="760" width="240" height="110" class="bx" stroke="#7b4bc4"/>
+  <text x="1040" y="793" text-anchor="middle" class="h">확정 조각 추가</text>
+  <text x="1040" y="815" text-anchor="middle" class="s">이어 쓰기 (가로 스크롤 없음)</text>
+  <text x="1040" y="833" text-anchor="middle" class="s">맨 아래면 따라 내려감</text>
+  <text x="1040" y="851" text-anchor="middle" class="s">마우스 올리면 시각</text>
+
+  <rect x="100" y="760" width="230" height="110" class="bx" stroke="#7b4bc4"/>
+  <text x="215" y="793" text-anchor="middle" class="h">보정으로 교체</text>
+  <text x="215" y="815" text-anchor="middle" class="s">같은 번호 조각만 글 바꿈</text>
+  <text x="215" y="833" text-anchor="middle" class="s">툴팁에 "· 보정됨"</text>
+
+  <rect x="430" y="910" width="340" height="80" class="bx" stroke="#7b4bc4"/>
+  <text x="600" y="940" text-anchor="middle" class="h">녹음.wav.live.txt (녹음 중일 때)</text>
+  <text x="600" y="962" text-anchor="middle" class="s">녹음 기준 시각 · 보정 오면 다시 저장</text>
+
+  <path d="M550,420 V758" class="lnB" marker-end="url(#arB)"/>
+  <text x="558" y="470" class="labB">partial</text>
+  <path d="M1100,420 V758" class="lnB" marker-end="url(#arB)"/>
+  <text x="1108" y="470" class="labB">final</text>
+  <path d="M215,645 V758" class="lnC" marker-end="url(#arC)"/>
+  <text x="223" y="700" class="labC">revise</text>
+  <path d="M1040,870 V950 H772" class="ln" marker-end="url(#ar)"/>
+  <path d="M215,870 V950 H428" class="ln" marker-end="url(#ar)"/>
+</svg>
+</div>
+
+<h2>한 문장의 시간 흐름 (2026-12-13 실제 추적 로그)</h2>
+<table>
+  <tr><th style="width:120px">시각</th><th style="width:110px">일</th><th>내용</th></tr>
+  <tr><td class="t">~12:54:37</td><td><span class="tag p">partial</span></td><td>말하는 동안 1단계 글이 계속 바뀌며 글 끝에 보임</td></tr>
+  <tr><td class="t">12:54:39.203</td><td><span class="tag f">final #14</span></td><td>쉼 0.5초 + 모델 지연 뒤 확정: <b>"입력 담에 해보겠습니다. 어"</b> — 바로 화면에 조각으로 붙음, 소리 3.22초가 대기열로</td></tr>
+  <tr><td class="t">12:54:39.996</td><td><span class="tag r">revise #14</span></td><td>0.8초 뒤 Whisper 결과: <b>"입력한 다음에 해보겠습니다."</b> — 화면의 #14 조각만 교체, .live.txt 다시 저장</td></tr>
+  <tr><td class="t">12:54:42.423</td><td><span class="tag f">final #15</span></td><td>"맞출 넣으니까 잘 나오는 거 같은데?"</td></tr>
+  <tr><td class="t">12:54:43.472</td><td><span class="tag r">revise #15</span></td><td>1.0초 뒤 → <b>"녹음 버튼을 놓으니까 잘 나오는 것 같은데?"</b></td></tr>
+</table>
+
+<h2>숫자로 본 두 단계</h2>
+<div class="grid2">
+<table>
+  <tr><th></th><th>1단계 Zipformer</th><th>2단계 Whisper small</th></tr>
+  <tr><td>역할</td><td>말하는 중 글, 문장 끊기, 첫 확정 글</td><td>확정 문장 다시 받아쓰기</td></tr>
+  <tr><td>지연</td><td>말 끝 → 확정 약 1.0초</td><td>확정 → 보정 0.6~1.3초 (중앙 1.27초)</td></tr>
+  <tr><td>TTS 시험 오류율</td><td>혼자 16~18% · 대화 10%</td><td>혼자 10% · 대화 2%</td></tr>
+  <tr><td>먹먹한 마이크</td><td>99% (끝점을 못 잡음)</td><td>4.5% (짧은 줄 단위)</td></tr>
+</table>
+<table>
+  <tr><th>주의할 점</th></tr>
+  <tr><td>2단계는 1단계가 문장을 끊어야 일을 받는다 — 1단계가 끝점을 못 잡으면 보정도 없다(먹먹한 마이크 사례).</td></tr>
+  <tr><td>Whisper에는 소리만 들어간다. 1단계 글은 지침이 아니라 결과를 쓸지 판단하는 비교용.</td></tr>
+  <tr><td>Whisper가 더 나쁘게 바꿀 때도 있다(예: "넘어가죠" → "넘어가자").</td></tr>
+  <tr><td>보정을 "없음"으로 하면 1단계만 — 가볍지만 덜 정확.</td></tr>
+  <tr><td>모든 처리는 이 PC 안에서. 소리를 밖으로 보내지 않는다.</td></tr>
+</table>
+</div>
+
+<div class="note">추적 로그로 같은 흐름을 볼 수 있다: <code>FOLDERSS_VOICE_TRACE=1</code>(시험 호스트 화면 모드는 자동) → <code>&lt;플러그인 데이터&gt;\logs\live-trace-*.log</code>의 <code>[queue]</code>(보낸 소리·크기), <code>[worker]</code>(final·refine·stream), <code>[ui]</code>(caption·revise).</div>
+</main>
+</body>
+</html>
