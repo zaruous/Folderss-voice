@@ -263,6 +263,160 @@ namespace FolderssVoice.UiTests
             }
         }
 
+        /// <summary>
+        /// 설정은 [실시간 자막] / [외부 서버] / [설치] 탭. 예전 한 서버 설정(api.url)은 목록의 첫 서버로 보이고, [추가]로 두 번째 서버를 넣어
+        /// 실시간 자막 엔진에서 고르고 저장하면 목록(api.servers)과 고른 서버(liveCaption.server)가 저장되고 예전 키는 지워진다.
+        /// 주소 없는 서버를 허용하면 저장이 실패한다. 실제로 보내지는 않는다.
+        /// </summary>
+        [UiFact]
+        public async Task Settings_ServerTab_AddsServers_AndEngineChoosesOne()
+        {
+            var ui = UiThread.Instance;
+            var plugin = PluginUnderTest.Load(ui);
+            var m = plugin.Manager;
+            m.SetSetting("api.servers", null);
+            m.SetSetting("api.name", "사내 A");
+            m.SetSetting("api.url", "http://127.0.0.1:9/v1");
+            m.SetSetting("api.allowed", "true");
+            m.SetSetting("liveCaption.engine", null);
+            m.SetSetting("liveCaption.server", null);
+            Window window = null;
+            try
+            {
+                window = ui.Run(() => SettingsWindow(plugin));
+                await ui.WaitUntil(() => window.IsLoaded, Wait, "설정 탭 표시");
+                ui.Run(() =>
+                {
+                    // 기본은 실시간 자막 탭. 엔진에 예전 서버가 '서버: 사내 A'로
+                    Assert.True(Ui.ById<ComboBox>(window, "LiveCaptionEngine").IsVisible);
+                    Assert.False(Ui.ById<ListBox>(window, "ApiServerList").IsVisible);
+                    var engine = Ui.ById<ComboBox>(window, "LiveCaptionEngine");
+                    Assert.Contains(engine.Items.Cast<object>(), c => c.ToString() == "서버: 사내 A");
+
+                    Ui.ById<TabItem>(window, "SettingsTabServers").IsSelected = true;
+                });
+                await ui.WaitUntil(() => Ui.ById<ListBox>(window, "ApiServerList").IsVisible, Wait, "외부 서버 탭");
+                ui.Run(() =>
+                {
+                    var list = Ui.ById<ListBox>(window, "ApiServerList");
+                    Assert.Single(list.Items);
+                    Assert.Equal("http://127.0.0.1:9/v1", Ui.ById<TextBox>(window, "ApiUrl").Text);
+                    Ui.Click(Ui.ById<Button>(window, "ApiServerAdd"));
+                });
+                await ui.WaitUntil(() => Ui.ById<ListBox>(window, "ApiServerList").Items.Count == 2, Wait, "서버 추가");
+                ui.Run(() =>
+                {
+                    var engine = Ui.ById<ComboBox>(window, "LiveCaptionEngine");
+                    var list = Ui.ById<ListBox>(window, "ApiServerList");
+                    Assert.Equal(1, list.SelectedIndex);
+                    Assert.Equal("", Ui.ById<TextBox>(window, "ApiUrl").Text);
+                    Ui.ById<TextBox>(window, "ApiName").Text = "사내 B";
+                    Ui.ById<TextBox>(window, "ApiUrl").Text = "http://127.0.0.2:9/v1";
+                    Ui.Toggle(Ui.ById<CheckBox>(window, "ApiAllowed"), true);
+                    Assert.Contains("사내 B", list.Items[1].ToString());
+
+                    Ui.ById<TabItem>(window, "SettingsTabLive").IsSelected = true;
+                });
+                await ui.WaitUntil(() => Ui.ById<ComboBox>(window, "LiveCaptionEngine").Items.Cast<object>().Any(c => c.ToString() == "서버: 사내 B"), Wait, "엔진 목록에 새 서버");
+                ui.Run(() =>
+                {
+                    Ui.Choose(Ui.ById<ComboBox>(window, "LiveCaptionEngine"), "서버: 사내 B");
+                    plugin.Manager.SettingsPages[0].Save();
+                });
+                Assert.Contains("사내 B", m.GetSetting("api.servers"));
+                Assert.Null(m.GetSetting("api.url"));
+                Assert.Equal("server", m.GetSetting("liveCaption.engine"));
+                using (var doc = System.Text.Json.JsonDocument.Parse(m.GetSetting("api.servers")))
+                {
+                    var b = doc.RootElement.EnumerateArray().Single(x => x.GetProperty("name").GetString() == "사내 B");
+                    Assert.Equal(b.GetProperty("id").GetString(), m.GetSetting("liveCaption.server"));
+                    Assert.Equal(2, doc.RootElement.GetArrayLength());
+                }
+                ui.Run(() => Ui.Close(window));
+
+                // 다시 열면 두 서버가 그대로, 엔진은 사내 B. 주소 없는 서버를 허용하면 저장 실패
+                window = ui.Run(() => SettingsWindow(plugin));
+                await ui.WaitUntil(() => window.IsLoaded, Wait, "설정 탭 다시 표시");
+                ui.Run(() =>
+                {
+                    Assert.Equal("서버: 사내 B", Ui.ById<ComboBox>(window, "LiveCaptionEngine").SelectedItem.ToString());
+                    Ui.ById<TabItem>(window, "SettingsTabServers").IsSelected = true;
+                });
+                await ui.WaitUntil(() => Ui.ById<ListBox>(window, "ApiServerList").IsVisible, Wait, "외부 서버 탭");
+                ui.Run(() =>
+                {
+                    Assert.Equal(2, Ui.ById<ListBox>(window, "ApiServerList").Items.Count);
+                    _out.WriteLine("캡처: " + Ui.Snap(window, plugin.ShotFolder, "settings-servers"));
+                    Ui.Click(Ui.ById<Button>(window, "ApiServerAdd"));
+                });
+                await ui.WaitUntil(() => Ui.ById<ListBox>(window, "ApiServerList").Items.Count == 3, Wait, "세 번째 서버 추가");
+                ui.Run(() =>
+                {
+                    Ui.Toggle(Ui.ById<CheckBox>(window, "ApiAllowed"), true);
+                    var ex = Assert.Throws<InvalidOperationException>(() => plugin.Manager.SettingsPages[0].Save());
+                    Assert.Contains("주소", ex.Message);
+                    Ui.Click(Ui.ById<Button>(window, "ApiServerRemove"));
+                });
+                await ui.WaitUntil(() => Ui.ById<ListBox>(window, "ApiServerList").Items.Count == 2, Wait, "서버 삭제");
+                Assert.Empty(ui.TakeErrors());
+            }
+            finally
+            {
+                ui.Run(() => Ui.Close(window));
+                foreach (var k in new[] { "api.servers", "api.name", "api.url", "api.allowed", "liveCaption.engine", "liveCaption.server" })
+                    m.SetSetting(k, null);
+            }
+        }
+
+        /// <summary>
+        /// [설치] 탭: 모델 네 벌(스트리밍·Whisper small·SenseVoice·화자 나누기)이 줄마다 설치됨 / 일부만 / 설치 안 됨으로 보이고,
+        /// 설치 안 된 줄에만 [받기]가 있다(누르지는 않음 — 실제로 내려받음). 파일을 넣고 [새로 고침]하면 설치됨으로 바뀐다.
+        /// 모델은 크기만 맞춘 빈 파일로 흉내 낸다(설치 여부는 이름·크기로 판단).
+        /// </summary>
+        [UiFact]
+        public async Task Settings_InstallTab_ShowsEachModelState()
+        {
+            var ui = UiThread.Instance;
+            var plugin = PluginUnderTest.Load(ui);
+            var m = plugin.Manager;
+            string models = Path.Combine(m.DataDirectory, "models");
+            Window window = null;
+            try
+            {
+                window = ui.Run(() => SettingsWindow(plugin));
+                await ui.WaitUntil(() => window.IsLoaded, Wait, "설정 탭 표시");
+                ui.Run(() => Ui.ById<TabItem>(window, "SettingsTabInstall").IsSelected = true);
+                await ui.WaitUntil(() => Ui.ById<TextBlock>(window, "InstallSummary").IsVisible, Wait, "설치 탭");
+                ui.Run(() =>
+                {
+                    Assert.Matches(@"^설치됨 \d / 4$", Ui.ById<TextBlock>(window, "InstallSummary").Text);
+                    for (int i = 0; i < 4; i++)
+                    {
+                        string state = Ui.ById<TextBlock>(window, "InstallState" + i).Text;
+                        Assert.Matches(@"^(설치됨|설치 안 됨|일부만 \(\d/\d\))$", state);
+                        Assert.Equal(state == "설치됨", Ui.ById<Button>(window, "InstallDownload" + i).Visibility != Visibility.Visible);
+                    }
+                    _out.WriteLine("캡처: " + Ui.Snap(window, plugin.ShotFolder, "settings-install"));
+                });
+
+                // 화자 나누기(4번째 줄) 파일을 넣고 [새로 고침] → 설치됨
+                Directory.CreateDirectory(models);
+                foreach (var f in new[] { ("segmentation.onnx", 5992913L), ("speaker-campplus.onnx", 28281165L) })
+                    using (var fs = File.Create(Path.Combine(models, f.Item1)))
+                        fs.SetLength(f.Item2);
+                ui.Run(() => Ui.Click(Ui.ById<Button>(window, "InstallRefresh")));
+                await ui.WaitUntil(() => Ui.ById<TextBlock>(window, "InstallState3").Text == "설치됨", Wait, "화자 나누기 설치됨");
+                ui.Run(() => Assert.NotEqual(Visibility.Visible, Ui.ById<Button>(window, "InstallDownload3").Visibility));
+                Assert.Empty(ui.TakeErrors());
+            }
+            finally
+            {
+                ui.Run(() => Ui.Close(window));
+                foreach (var f in new[] { "segmentation.onnx", "speaker-campplus.onnx" })
+                    File.Delete(Path.Combine(models, f));
+            }
+        }
+
         /// <summary>녹음기 설정 탭을 시험 창에 띄운다(Folderss 설정 창 대신).</summary>
         private static Window SettingsWindow(PluginUnderTest plugin)
         {
@@ -386,6 +540,24 @@ namespace FolderssVoice.UiTests
                     Ui.Focus(monitor);
                     Ui.Press(monitor, Key.Space);      // 체크 상자가 처리(true)해도 되고, 녹음만 시작되지 않으면 된다
                     Assert.True(Ui.ById<Button>(window, "RecordButton").IsEnabled, "녹음이 시작됨");
+                    // 입력 "PC 소리"(출력 장치 루프백): 녹음 가능, 마이크 볼륨·자동 맞춤·마이크 상태 숨김. 다시 마이크를 고르면 되돌아온다
+                    var devices = Ui.ById<ComboBox>(window, "DeviceCombo");
+                    var items = devices.Items.Cast<object>().ToList();
+                    _out.WriteLine("장치: " + string.Join(" | ", items));
+                    var pcSound = items.FirstOrDefault(d => d.ToString().StartsWith("PC 소리"));
+                    if (pcSound != null)
+                    {
+                        var mic = devices.SelectedItem;
+                        devices.SelectedItem = pcSound;
+                        Assert.True(Ui.ById<Button>(window, "RecordButton").IsEnabled);
+                        Assert.Equal(Visibility.Collapsed, Ui.ById<Button>(window, "AutoLevelButton").Visibility);
+                        Assert.False(Ui.ById<Slider>(window, "MicVolumeSlider").IsVisible);
+                        Assert.False(Ui.ById<TextBlock>(window, "MicHealthOverall").IsVisible);
+                        _out.WriteLine("캡처: " + Ui.Snap(window, plugin.ShotFolder, "pc-sound"));
+                        devices.SelectedItem = mic;
+                        Assert.True(Ui.ById<Button>(window, "RecordButton").IsEnabled);
+                        Assert.Equal(Visibility.Visible, Ui.ById<Button>(window, "AutoLevelButton").Visibility);
+                    }
                     // 자막은 한 섹션: [실시간 | 녹음 파일] 중 하나만 보인다
                     var liveTab = Ui.ById<RadioButton>(window, "CaptionTabLive");
                     var fileTab = Ui.ById<RadioButton>(window, "CaptionTabFile");
@@ -393,6 +565,19 @@ namespace FolderssVoice.UiTests
                     Assert.True(Ui.ById<CheckBox>(window, "LiveCaptionToggle").IsVisible);
                     fileTab.IsChecked = true;
                     Assert.False(Ui.ById<CheckBox>(window, "LiveCaptionToggle").IsVisible);
+                    // [녹음 파일]은 재생·고치기·SRT만, 만들기(모델·화자 수·[자막 만들기])는 [자막 만들기] 탭
+                    Assert.True(Ui.ById<Button>(window, "SrtButton").IsVisible);
+                    Assert.False(Ui.ById<Button>(window, "MakeTranscriptButton").IsVisible);
+                    Assert.False(Ui.ById<ComboBox>(window, "AsrCombo").IsVisible);
+                    Ui.ById<RadioButton>(window, "CaptionTabMake").IsChecked = true;
+                });
+                await ui.WaitUntil(() => Ui.ById<Button>(window, "MakeTranscriptButton").IsVisible, Wait, "[자막 만들기] 탭 표시");
+                ui.Run(() =>
+                {
+                    Assert.True(Ui.ById<ComboBox>(window, "SpeakerCountCombo").IsVisible);
+                    Assert.False(Ui.ById<Button>(window, "SrtButton").IsVisible);
+                    _out.WriteLine("캡처: " + Ui.Snap(window, plugin.ShotFolder, "caption-make-tab"));
+                    Ui.ById<RadioButton>(window, "CaptionTabFile").IsChecked = true;
                 });
                 _out.WriteLine("캡처: " + ui.Run(() => Ui.Snap(window, plugin.ShotFolder, "mic-health")));
                 Assert.Empty(ui.TakeErrors());

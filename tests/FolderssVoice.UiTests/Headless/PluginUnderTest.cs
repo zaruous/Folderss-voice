@@ -35,7 +35,10 @@ namespace FolderssVoice.UiTests.Headless
                 Context = new PluginLoadContext(Id, assemblyPath);
                 Assembly = Context.LoadFromAssemblyPath(assemblyPath);
                 var type = Assembly.GetType(manifest.RootElement.GetProperty("type").GetString(), true);
-                Manager = new TestPluginManager(Id, PluginDirectory, Path.Combine(Root, "plugin-data"));
+                // 화면 모드(직접 써 볼 때)는 설정을 실행 사이에 이어 쓴다(외부 서버·장치 선택 등을 매번 다시 넣지 않게).
+                // 숨은 데스크톱 자동 시험은 늘 빈 설정으로 시작한다.
+                Manager = new TestPluginManager(Id, PluginDirectory, Path.Combine(Root, "plugin-data"),
+                    HeadlessEnvironment.Debugging ? InteractiveSettingsFile : null);
                 if (HeadlessEnvironment.Debugging)
                 {
                     ShareFolderssModels(Id, Path.Combine(Root, "plugin-data"));
@@ -73,6 +76,9 @@ namespace FolderssVoice.UiTests.Headless
             using (var p = System.Diagnostics.Process.Start(start))
                 p.WaitForExit(10000);
         }
+
+        /// <summary>화면 모드 설정 파일(실행 사이에 유지): 작업 폴더\interactive-settings.json.</summary>
+        public static string InteractiveSettingsFile { get { return Path.Combine(HeadlessEnvironment.WorkFolder, "interactive-settings.json"); } }
 
         public static PluginUnderTest Load(UiThread ui)
         {
@@ -248,12 +254,28 @@ namespace FolderssVoice.UiTests.Headless
         private readonly Dictionary<string, string> _settings = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly object _gate = new object();
 
-        public TestPluginManager(string id, string pluginDirectory, string dataDirectory)
+        /// <summary>설정을 쓰는 파일. 기본은 데이터 폴더의 settings.json(빈 채로 시작), 화면 모드는 실행 사이에 유지하는 파일(있으면 읽어 시작).</summary>
+        private readonly string _settingsFile;
+
+        public TestPluginManager(string id, string pluginDirectory, string dataDirectory, string persistentSettingsFile = null)
         {
             PluginId = id;
             PluginDirectory = pluginDirectory;
             DataDirectory = dataDirectory;
             Directory.CreateDirectory(dataDirectory);
+            _settingsFile = persistentSettingsFile ?? Path.Combine(dataDirectory, "settings.json");
+            if (persistentSettingsFile != null && File.Exists(persistentSettingsFile))
+            {
+                try
+                {
+                    foreach (var kv in JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(persistentSettingsFile)) ?? new Dictionary<string, string>())
+                        _settings[kv.Key] = kv.Value;
+                }
+                catch (Exception)
+                {
+                    // 깨진 파일: 빈 설정으로 시작
+                }
+            }
         }
 
         public string PluginId { get; }
@@ -281,7 +303,7 @@ namespace FolderssVoice.UiTests.Headless
                     _settings.Remove(key);
                 else
                     _settings[key] = value;
-                File.WriteAllText(Path.Combine(DataDirectory, "settings.json"), JsonSerializer.Serialize(_settings, new JsonSerializerOptions { WriteIndented = true }));
+                File.WriteAllText(_settingsFile, JsonSerializer.Serialize(_settings, new JsonSerializerOptions { WriteIndented = true }));
             }
         }
 

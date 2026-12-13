@@ -92,6 +92,7 @@ namespace FolderssVoice
         private TranscriptPanel _transcriptPanel;
         private LiveCaptionPanel _livePanel;
         private DispatcherTimer _slowTick;
+        private FrameworkElement _micVolRow, _healthPanel;
 
         public RecorderView(IPluginManager manager)
         {
@@ -119,7 +120,7 @@ namespace FolderssVoice
 
             Focusable = true;               // Esc로 컨트롤에서 빠져나오면 화면이 포커스를 받아 Space가 녹음 단축키가 된다
             FocusVisualStyle = null;
-            Loaded += (s, e) => { LoadDevices(); RefreshFiles(); UpdateCapture(); };
+            Loaded += (s, e) => { LoadDevices(); ApplyInputKind(); RefreshFiles(); UpdateCapture(); };
             Unloaded += (s, e) => OnUnloaded();
             IsVisibleChanged += (s, e) => UpdateCapture();
             PreviewKeyDown += OnPreviewKeyDown;
@@ -203,6 +204,7 @@ namespace FolderssVoice
             volNote.SetResourceReference(TextBlock.ForegroundProperty, "DisabledTextBrush");
             volRow.Children.Add(volNote);
             levelRows.Children.Add(volRow);
+            _micVolRow = volRow;
 
             var gainRow = new DockPanel();
             var gainLabel = UiKit.FieldLabel("녹음 게인");
@@ -247,7 +249,7 @@ namespace FolderssVoice
             vizRow.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 120 });
             vizRow.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             vizRow.Children.Add(viz);
-            var health = BuildHealthPanel();
+            var health = _healthPanel = BuildHealthPanel();
             Grid.SetRow(health, 1);
             vizRow.Children.Add(health);
             Grid.SetRow(vizRow, 2);
@@ -363,7 +365,7 @@ namespace FolderssVoice
 
         // ───────────────────────── 자막(실시간 | 녹음 파일) ─────────────────────────
 
-        private RadioButton _liveTab, _fileTab;
+        private RadioButton _liveTab, _fileTab, _makeTab;
 
         private Border BuildCaptionSection()
         {
@@ -375,9 +377,11 @@ namespace FolderssVoice
             string group = "captions-" + GetHashCode();
             _liveTab = UiKit.Id(new RadioButton { Content = "실시간", GroupName = group, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = "말하는 동안 바로 받아쓴 글(모니터링 중). 녹음 중에 한 말은 녹음 옆 .live.txt에도 남습니다." }, "CaptionTabLive");
-            _fileTab = UiKit.Id(new RadioButton { Content = "녹음 파일", GroupName = group, VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = "오른쪽에서 고른 녹음으로 화자별 자막을 만들고 고칩니다." }, "CaptionTabFile");
-            foreach (var t in new[] { _liveTab, _fileTab })
+            _fileTab = UiKit.Id(new RadioButton { Content = "녹음 파일", GroupName = group, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "오른쪽에서 고른 녹음의 자막(실시간 자막 또는 만든 자막): 줄 눌러 재생, 고치기, SRT 내보내기." }, "CaptionTabFile");
+            _makeTab = UiKit.Id(new RadioButton { Content = "자막 만들기", GroupName = group, VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "고른 녹음 전체를 다시 받아써 화자별 자막을 만듭니다(모델·서버·화자 수 선택)." }, "CaptionTabMake");
+            foreach (var t in new[] { _liveTab, _fileTab, _makeTab })
             {
                 t.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
                 t.Checked += (s, e) => UpdateCaptionTabs();
@@ -388,6 +392,8 @@ namespace FolderssVoice
             var body = new Grid();
             body.Children.Add(_livePanel);
             body.Children.Add(_transcriptPanel);
+            body.Children.Add(_transcriptPanel.MakeView);
+            _transcriptPanel.TranscriptMade += () => _fileTab.IsChecked = true;
             root.Children.Add(body);
             border.Child = root;
             (_livePanel.IsOn ? _liveTab : _fileTab).IsChecked = true;
@@ -401,7 +407,8 @@ namespace FolderssVoice
                 return;
             bool live = _liveTab.IsChecked == true;
             _livePanel.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
-            _transcriptPanel.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
+            _transcriptPanel.Visibility = _fileTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            _transcriptPanel.MakeView.Visibility = _makeTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             _liveTab.Content = _livePanel.Current != null ? "실시간 ●" : "실시간";
         }
 
@@ -424,7 +431,9 @@ namespace FolderssVoice
             try
             {
                 _deviceCombo.ItemsSource = devices;
-                _deviceCombo.SelectedItem = devices.FirstOrDefault(d => saved.Length > 0 && d.Id == saved) ?? devices.FirstOrDefault();
+                _deviceCombo.SelectedItem = (saved == CaptureDevice.LoopbackPrefix ? devices.FirstOrDefault(d => d.IsLoopback && d.IsDefault) : null)
+                    ?? devices.FirstOrDefault(d => saved.Length > 0 && d.SettingValue == saved)
+                    ?? devices.FirstOrDefault();
             }
             finally
             {
@@ -447,11 +456,25 @@ namespace FolderssVoice
             }
         }
 
+        /// <summary>입력이 "PC 소리"(출력 장치 루프백)인가 — 넷플릭스·유튜브 자막용. 녹음·마이크 볼륨·마이크 상태는 쓰지 않는다.</summary>
+        private bool SelectedIsLoopback { get { return (_deviceCombo.SelectedItem as CaptureDevice)?.IsLoopback == true; } }
+
+        /// <summary>설정에 저장할 장치 값: 기본 마이크 = "", 기본 출력의 PC 소리 = "loopback:", 그 밖은 장치 ID(PC 소리면 앞에 loopback:).</summary>
+        private string SelectedDeviceSetting
+        {
+            get
+            {
+                var d = _deviceCombo.SelectedItem as CaptureDevice;
+                return d == null ? "" : d.IsDefault ? (d.IsLoopback ? CaptureDevice.LoopbackPrefix : "") : d.SettingValue;
+            }
+        }
+
         private void OnDeviceChanged()
         {
             if (_loadingDevices)
                 return;
-            Save(KeyDevice, SelectedDeviceId ?? "");
+            Save(KeyDevice, SelectedDeviceSetting);
+            ApplyInputKind();
             OpenMicVolume();
             ReopenCapture();
         }
@@ -505,7 +528,7 @@ namespace FolderssVoice
             MicCapture capture = null;
             try
             {
-                capture = new MicCapture(SelectedDeviceId);
+                capture = new MicCapture(SelectedDeviceId, SelectedIsLoopback);
                 var analyzer = new SpectrumAnalyzer(capture.SampleRate);
                 _viz.Reset(analyzer);
                 _health.Reset(analyzer.SampleRate, analyzer.FftSize);
@@ -728,6 +751,28 @@ namespace FolderssVoice
         /// Space를 그 컨트롤에 맡길지: 체크 상자·버튼·라디오·목록·슬라이더·메뉴는 Space가 제 동작이다(체크 상자를 Space로 켜다 녹음이 시작되던 문제, Codex UX 리뷰 2).
         /// 녹음 제어 버튼(녹음·일시정지·중지)은 예외 — 누른 뒤에도 Space로 일시정지할 수 있게.
         /// </summary>
+        /// <summary>
+        /// 입력 종류에 맞게 화면을 바꾼다. PC 소리(루프백)면: 녹음은 된다(실시간 자막과 함께 저장해 들으며 확인 — 사용자 요청, 2026-12-13), Windows 마이크 볼륨·자동 맞춤·마이크 상태 숨김(출력 장치 볼륨을 건드리면 안 되고,
+        /// 마이크 품질 판정 기준이 맞지 않는다). 실시간 자막의 소리 크기 맞춤(AGC)은 켜 둔다 — PC 소리는 원본보다 13 dB쯤 작게 들어와
+        /// 끄면 글자 오류율이 17.6% → 33.3%로 나빠졌다(docs/기획/시스템-소리-자막.md 측정). 장치 목록에서 "PC 소리 — …"를 고르면 된다.
+        /// </summary>
+        private void ApplyInputKind()
+        {
+            bool loopback = SelectedIsLoopback;
+            var mic = loopback ? Visibility.Collapsed : Visibility.Visible;
+            if (_micVolRow != null) _micVolRow.Visibility = mic;
+            if (_autoLevelButton != null) _autoLevelButton.Visibility = mic;
+            if (_healthPanel != null) _healthPanel.Visibility = mic;
+            _recordButton.ToolTip = loopback
+                ? "PC 소리 녹음 시작 (Space) — 자막이 맞는지 들으며 확인하는 개인 용도로만 쓰세요(스트리밍 콘텐츠를 공유·배포하면 약관·저작권 문제)"
+                : "녹음 시작 (Space)";
+            if (loopback)
+                OpenMicVolumeNone();
+            else
+                OpenMicVolume();
+            UpdateControls();
+        }
+
         private bool SpaceBelongsTo(DependencyObject focused)
         {
             if (focused == _recordButton || focused == _pauseButton || focused == _stopButton)
@@ -859,14 +904,15 @@ namespace FolderssVoice
             string msg = null;
             if (_capture == null)
                 msg = _deviceCombo.Items.Count == 0 ? "녹음 장치가 없습니다"
-                    : _monitorOn ? "마이크를 열지 못했습니다 — 아래 메시지를 확인하세요"
-                    : "모니터링 꺼짐 — 마이크를 닫았습니다";
+                    : _monitorOn ? (SelectedIsLoopback ? "PC 소리를 받지 못했습니다" : "마이크를 열지 못했습니다") + " — 아래 메시지를 확인하세요"
+                    : SelectedIsLoopback ? "모니터링 꺼짐 — 켜면 PC에서 나오는 소리로 실시간 자막을 만듭니다" : "모니터링 꺼짐 — 마이크를 닫았습니다";
             else if (!_monitorOn)
                 msg = "모니터링 꺼짐 — 녹음은 계속됩니다";
             else if (_muted)
                 msg = "장치가 음소거되어 입력이 없습니다 — Windows 소리 설정 또는 마이크 스위치를 확인하세요";
             else if (_silenceWarned)
-                msg = "입력이 거의 없습니다 — 장치 음소거, 마이크 스위치, Windows 개인 정보(마이크 접근) 설정을 확인하세요";
+                msg = _capture.IsLoopback ? "재생 중인 소리가 없습니다 — 영상·음악을 재생하면 자막이 나옵니다(" + _capture.DeviceName + "로 나가는 소리)"
+                    : "입력이 거의 없습니다 — 장치 음소거, 마이크 스위치, Windows 개인 정보(마이크 접근) 설정을 확인하세요";
             _vizMessage.Text = msg ?? "";
             _vizMessage.Visibility = msg == null ? Visibility.Collapsed : Visibility.Visible;
             if (_capture == null || !_monitorOn)

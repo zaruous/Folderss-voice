@@ -45,7 +45,14 @@ namespace FolderssVoice
         private Button _makeButton, _srtButton, _cancelButton;
         private ProgressBar _bar;
         private FrameworkElement _busyPanel;
-        private StackPanel _prompt;
+        private StackPanel _prompt, _makePrompt;
+        private TextBlock _makeFileText;
+
+        /// <summary>[자막 만들기] 탭 내용(녹음기 화면이 자막 칸의 별도 탭에 붙인다). 이 패널 자신은 [녹음 파일] 탭 — 재생·고치기·SRT.</summary>
+        public FrameworkElement MakeView { get; private set; }
+
+        /// <summary>자막을 새로 만들었음(녹음기 화면은 [녹음 파일] 탭으로 넘긴다).</summary>
+        public event Action TranscriptMade;
         private WrapPanel _speakers;
         private CheckBox _overlapCheck;
         private ListBox _list;
@@ -107,11 +114,13 @@ namespace FolderssVoice
             _whereText = new TextBlock { FontSize = 10.5 };
             AutomationProperties.SetAutomationId(_whereText, "TranscriptWhere");
             _where = new Border { CornerRadius = new CornerRadius(2), BorderThickness = new Thickness(1), Padding = new Thickness(5, 0, 5, 0), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, Child = _whereText };
-            buttons.Children.Add(_where);
-            buttons.Children.Add(_asrCombo);
+            // [자막 만들기] 탭(MakeView): 파일 이름 · 처리 위치 · 받아쓰기 방식 · 화자 수 · [자막 만들기] · 진행 · 확인 줄
+            var makeRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+            makeRow.Children.Add(_where);
+            makeRow.Children.Add(_asrCombo);
             UpdateWhere();
-            buttons.Children.Add(_countCombo);
-            buttons.Children.Add(_makeButton);
+            makeRow.Children.Add(_countCombo);
+            makeRow.Children.Add(_makeButton);
             buttons.Children.Add(_srtButton);
             head.Children.Add(buttons);
             _fileText = UiKit.Id(new TextBlock { Margin = new Thickness(8, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, "TranscriptFileText");
@@ -131,8 +140,19 @@ namespace FolderssVoice
             _bar = UiKit.Id(new ProgressBar { Height = 8, Minimum = 0, Maximum = 1, VerticalAlignment = VerticalAlignment.Center }, "TranscriptProgress");
             busy.Children.Add(_bar);
             _busyPanel = busy;
-            SetRow(busy, 1);
-            Children.Add(busy);
+            _makePrompt = new StackPanel { Margin = new Thickness(0, 0, 0, 6) };
+            _makeFileText = UiKit.Id(new TextBlock { Margin = new Thickness(0, 0, 0, 6), TextTrimming = TextTrimming.CharacterEllipsis }, "MakeFileText");
+            _makeFileText.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
+            var makeNote = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 4, 0, 0),
+                Text = "고른 녹음 전체를 다시 받아써서 화자별 자막을 만듭니다(화자 나누기는 이 PC). 만든 자막은 [녹음 파일] 탭에서 재생·고치기·SRT 내보내기를 합니다." };
+            makeNote.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryText");
+            var make = new StackPanel();
+            make.Children.Add(_makeFileText);
+            make.Children.Add(makeRow);
+            make.Children.Add(busy);
+            make.Children.Add(_makePrompt);
+            make.Children.Add(makeNote);
+            MakeView = UiKit.Id(new ScrollViewer { Content = make, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, "MakeTranscriptView");
 
             _prompt = new StackPanel { Margin = new Thickness(0, 0, 0, 6) };
             SetRow(_prompt, 2);
@@ -168,10 +188,11 @@ namespace FolderssVoice
         private void RefreshAsrChoices()
         {
             var choices = ModelCatalog.AsrModels.ToList();
-            var api = ApiSettings.Load(_m);
-            if (api.Usable)
-                choices.Add(ModelCatalog.Api(api.DisplayName, api.Endpoint, api.Model, api.ApiKey));
+            foreach (var api in ApiServers.Usable(_m))
+                choices.Add(ModelCatalog.Api(api.Id, api.DisplayName, api.Endpoint, api.Model, api.ApiKey));
             string wanted = (_asrCombo.SelectedItem as AsrModel)?.Key ?? Setting(KeyAsr);
+            if (wanted == ModelCatalog.ApiKeyName)
+                wanted = ModelCatalog.ApiKeyName + ":" + ApiServers.LegacyId;     // 서버 하나이던 때 저장한 선택
             _refreshingAsr = true;
             try
             {
@@ -187,14 +208,6 @@ namespace FolderssVoice
         // ───────────────────────── 파일 고르기·표시 ─────────────────────────
 
         /// <summary>고른 녹음이 바뀜. null이면(선택 없음·녹음 중) 안내만 보인다.</summary>
-        /// <summary>실시간 자막(.live.txt)이 바뀜: 지금 그 녹음의 실시간 자막을 보고 있으면(화자별 자막 없음) 다시 읽는다.</summary>
-        public void RefreshLive(string wavPath)
-        {
-            if (_file == null || Busy || !string.Equals(_file.Path, wavPath, StringComparison.OrdinalIgnoreCase) || File.Exists(Transcript.SidecarPath(_file.Path)))
-                return;
-            SetFile(_file);
-        }
-
         private void UpdateWhere()
         {
             if (_where == null)
@@ -209,11 +222,20 @@ namespace FolderssVoice
             _where.ToolTip = server ? "[자막 만들기]는 화자 나누기만 이 PC에서 하고, 줄마다 잘라낸 소리를 이 서버로 보냅니다." : "소리는 이 PC 밖으로 나가지 않습니다.";
         }
 
+        /// <summary>실시간 자막(.live.txt)이 바뀜: 지금 그 녹음의 실시간 자막을 보고 있으면(화자별 자막 없음) 다시 읽는다.</summary>
+        public void RefreshLive(string wavPath)
+        {
+            if (_file == null || Busy || !string.Equals(_file.Path, wavPath, StringComparison.OrdinalIgnoreCase) || File.Exists(Transcript.SidecarPath(_file.Path)))
+                return;
+            SetFile(_file);
+        }
+
         public void SetFile(RecordingInfo file)
         {
             _file = file;
             _transcript = null;
             _prompt.Children.Clear();
+            _makePrompt.Children.Clear();
             _fileText.Text = file == null ? "" : file.Name;
             if (file != null)
             {
@@ -231,7 +253,7 @@ namespace FolderssVoice
                 }
                 else
                 {
-                    // 화자별 자막이 없으면 녹음 중에 받아쓴 실시간 자막(.live.txt)을 보인다(화자 구분 없음, 저장하지 않음)
+                    // 화자별 자막이 없으면 녹음 중에 받아쓴 실시간 자막(.live.txt)을 보인다(화자 구분 없음). 고치면 자막 파일(.voice.json)로 저장된다
                     string live = file.Path + LiveCaptionText.Suffix;
                     try
                     {
@@ -241,7 +263,7 @@ namespace FolderssVoice
                             if (lines.Count > 0)
                             {
                                 _transcript = LiveCaptionText.ToTranscript(lines, file.Duration.TotalSeconds);
-                                _fileText.Text = file.Name + "  · 실시간 자막(녹음 중 받아쓴 글, 화자 구분 없음) — [자막 만들기]로 화자별 자막을 만들 수 있습니다";
+                                _fileText.Text = file.Name + "  · 실시간 자막(녹음 중 받아쓴 글)";
                             }
                         }
                     }
@@ -251,6 +273,8 @@ namespace FolderssVoice
                     }
                 }
             }
+            _makeFileText.Text = file == null ? "오른쪽에서 녹음을 고르세요." : file.Name
+                + (File.Exists(Transcript.SidecarPath(file.Path)) ? "  · 자막 있음(다시 만들면 .bak로 남김)" : _transcript != null ? "  · 실시간 자막만 있음" : "  · 자막 없음");
             Rebuild();
         }
 
@@ -264,7 +288,8 @@ namespace FolderssVoice
             _overlapCheck.Visibility = _transcript != null && _transcript.Lines.Any(l => l.Overlap) ? Visibility.Visible : Visibility.Collapsed;
             _hint.Text = _file == null ? "오른쪽에서 녹음을 고르면 자막을 만들거나 고칠 수 있습니다."
                 : !usable ? "이 파일은 읽을 수 없거나 복구가 필요합니다."
-                : _transcript == null ? "아직 자막이 없습니다. [자막 만들기]를 누르면 화자를 나누고 받아씁니다.\n처음 한 번 모델을 내려받습니다. 음성은 이 PC 밖으로 나가지 않습니다."
+                : _transcript == null ? "이 녹음에는 자막이 없습니다. 녹음하면서 실시간 자막을 켜 두면 여기에 남고, [자막 만들기] 탭에서 화자별 자막을 만들 수도 있습니다."
+
                 : _transcript.Lines.Count == 0 ? "말소리를 찾지 못했습니다." : "";
             _hint.Visibility = _hint.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -404,7 +429,7 @@ namespace FolderssVoice
             if (same == null)
                 return;
             // 같은 사람이 두 화자로 나뉜 경우가 흔하다 — 합칠지 묻는다
-            ShowPrompt("'" + speaker.Name + "' 이름의 화자가 둘입니다. 한 사람이면 합치세요(합치면 되돌릴 수 없습니다).",
+            ShowPrompt(_prompt, "'" + speaker.Name + "' 이름의 화자가 둘입니다. 한 사람이면 합치세요(합치면 되돌릴 수 없습니다).",
                 ("합치기", "MergeSpeakersButton", () =>
                 {
                     int moved = _transcript.MergeSpeakers(speaker.Id, same.Id);
@@ -503,14 +528,14 @@ namespace FolderssVoice
                 }
                 // 내려받기는 사용자가 여기서 [받기]를 누를 때만 한다
                 long mb = Math.Max(1, missing.Sum(f => f.Size) / 1048576);
-                ShowPrompt("모델 파일 " + missing.Count + "개(" + mb + "MB)가 필요합니다. " + ModelCatalog.Host + "에서 받아 이 PC에 저장합니다. 녹음은 전송하지 않습니다.\n"
+                ShowPrompt(_makePrompt, "모델 파일 " + missing.Count + "개(" + mb + "MB)가 필요합니다. " + ModelCatalog.Host + "에서 받아 이 PC에 저장합니다. 녹음은 전송하지 않습니다.\n"
                     + "인터넷을 쓸 수 없으면 [모델 폴더 열기]에 직접 넣으세요: " + string.Join(", ", missing.Select(f => f.Name)),
                     ("받기", "ModelDownloadButton", () => Run(file, asr, missing)),
                     ("모델 폴더 열기", "ModelFolderButton", OpenModelFolder),
                     ("취소", null, () => { }));
             };
             if (File.Exists(Transcript.SidecarPath(file.Path)))
-                ShowPrompt("이 녹음에는 이미 자막이 있습니다. 다시 만들면 고친 내용이 새 결과로 바뀝니다(지금 자막은 .bak 파일로 남깁니다).",
+                ShowPrompt(_makePrompt, "이 녹음에는 이미 자막이 있습니다. 다시 만들면 고친 내용이 새 결과로 바뀝니다(지금 자막은 .bak 파일로 남깁니다).",
                     ("다시 만들기", "RemakeButton", start),
                     ("취소", null, () => { }));
             else
@@ -519,6 +544,7 @@ namespace FolderssVoice
 
         private async void Run(RecordingInfo file, AsrModel asr, List<ModelFile> download)
         {
+            bool made = false;
             string temp = Path.Combine(Path.GetTempPath(), "folderss-voice-" + Guid.NewGuid().ToString("N") + ".json");
             _cancel = new CancellationTokenSource();
             var token = _cancel.Token;
@@ -549,6 +575,7 @@ namespace FolderssVoice
                 result.Save(sidecar);
                 _status("자막을 만들었습니다: " + result.Lines.Count + "줄, 화자 " + result.Speakers.Count + "명 — " + file.Name);
                 _filesChanged(null);
+                made = true;
             }
             catch (OperationCanceledException)
             {
@@ -573,6 +600,8 @@ namespace FolderssVoice
                     SetFile(_file);
                 else
                     Rebuild();
+                if (made)
+                    TranscriptMade?.Invoke();
             }
         }
 
@@ -620,9 +649,9 @@ namespace FolderssVoice
         // ───────────────────────── 공통 ─────────────────────────
 
         /// <summary>패널 안 확인 줄: 문구 + 버튼들. 버튼을 누르면 줄을 지우고 동작을 실행한다.</summary>
-        private void ShowPrompt(string text, params (string Label, string Id, Action Run)[] choices)
+        private static void ShowPrompt(StackPanel target, string text, params (string Label, string Id, Action Run)[] choices)
         {
-            _prompt.Children.Clear();
+            target.Children.Clear();
             var box = new StackPanel();
             box.Children.Add(UiKit.Id(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) }, "TranscriptPromptText"));
             var row = new StackPanel { Orientation = Orientation.Horizontal };
@@ -634,7 +663,7 @@ namespace FolderssVoice
                     AutomationProperties.SetAutomationId(button, c.Id);
                 button.Click += (s, e) =>
                 {
-                    _prompt.Children.Clear();
+                    target.Children.Clear();
                     c.Run();
                 };
                 row.Children.Add(button);
@@ -642,7 +671,7 @@ namespace FolderssVoice
             box.Children.Add(row);
             var border = new Border { BorderThickness = new Thickness(1), Padding = new Thickness(8, 6, 8, 6), Child = box };
             border.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
-            _prompt.Children.Add(border);
+            target.Children.Add(border);
         }
 
         private string Setting(string key)

@@ -35,6 +35,8 @@ namespace FolderssVoice
         public const string KeyEngine = "liveCaption.engine";
         /// <summary>이 PC 엔진 2단계 보정 모델: none · whisper-small(기본) · sensevoice.</summary>
         public const string KeyRefine = "liveCaption.refine";
+        /// <summary>엔진이 '서버'일 때 쓸 서버 Id(<see cref="ApiServers"/>). 비었거나 지운 서버면 첫 번째 쓸 수 있는 서버.</summary>
+        public const string KeyServer = "liveCaption.server";
         /// <summary>실시간 자막 문맥: 앞에서 받아쓴 글 몇 개를 다음 요청의 prompt로 넘길지("0"~"5", 없으면 0). 설정 > 녹음기 탭에서 고른다(서버 엔진).</summary>
         public const string KeyContextCaptions = "liveCaption.contextCaptions";
         /// <summary>Windows 음성 인식 엔진 허용(설정 > 녹음기). 예전 받아쓰기 탭 설정 이름을 그대로 쓴다.</summary>
@@ -147,7 +149,8 @@ namespace FolderssVoice
             _partial = new Run { FontStyle = FontStyles.Italic };
             _partial.SetResourceReference(TextElement.ForegroundProperty, "SecondaryText");
             _flow.Inlines.Add(_partial);
-            _scroll = new ScrollViewer { Height = 110, Content = _flow,
+            // 높이는 고정하지 않는다 — 자막 칸(탭)의 남은 높이를 모두 채운다(DockPanel 마지막 자식). 예전 별도 섹션 시절의 110px 고정은 넓은 칸 가운데 띠로만 보였다
+            _scroll = new ScrollViewer { MinHeight = 80, Content = _flow,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             AutomationProperties.SetAutomationId(_scroll, "LiveCaptionList");
             _scroll.ScrollChanged += (s, e) =>
@@ -232,7 +235,7 @@ namespace FolderssVoice
             {
                 case EngineLocal: return "모니터링 중 말을 이 PC에서 받아써 아래에 붙입니다(한국어, 소리를 밖으로 보내지 않음). 화자는 구분하지 않습니다.";
                 case EngineServer:
-                    var api = ApiSettings.Load(_m);
+                    var api = LiveCaptionSettings.Server(_m);
                     return "말 구간마다 마이크 소리를 " + api.DisplayName + "(" + ApiEndpoint.HostOf(api.Endpoint) + ")로 보내 받아쓴 글을 아래에 붙입니다. 화자는 구분하지 않습니다.";
                 default: return "Windows가 마이크 소리를 Microsoft 온라인 음성 인식으로 보내 받아씁니다. 이 PC에 설치된 음성 인식 언어로만 됩니다.";
             }
@@ -247,7 +250,7 @@ namespace FolderssVoice
             string key = _engine;
             if (on)
                 _status(key == EngineLocal ? "실시간 자막: 모니터링 중 말을 이 PC에서 받아씁니다(소리를 밖으로 보내지 않음)."
-                    : key == EngineServer ? "실시간 자막: 녹음하지 않을 때도 마이크 소리를 " + ApiEndpoint.HostOf(ApiSettings.Load(_m).Endpoint ?? "") + "로 보냅니다(말 구간마다, 모니터링 중일 때)."
+                    : key == EngineServer ? "실시간 자막: 녹음하지 않을 때도 마이크 소리를 " + ApiEndpoint.HostOf(LiveCaptionSettings.Server(_m).Endpoint ?? "") + "로 보냅니다(말 구간마다, 모니터링 중일 때)."
                     : "실시간 자막: 모니터링 중 Windows가 마이크 소리를 Microsoft 온라인 음성 인식으로 보냅니다.");
             else
                 _status(key == EngineLocal ? "실시간 자막을 껐습니다." : "실시간 자막을 껐습니다. 더는 소리를 보내지 않습니다.");
@@ -287,7 +290,7 @@ namespace FolderssVoice
                         live = new LocalLiveEngine(_m.PluginDirectory, ModelFolder, sampleRate, LiveCaptionSettings.RefineToUse(_m));
                         break;
                     case EngineServer:
-                        var api = ApiSettings.Load(_m);
+                        var api = LiveCaptionSettings.Server(_m);
                         if (!api.Usable)
                             return;
                         live = new ServerLiveEngine(sampleRate, SharedHttp.Requests, api.Endpoint, api.Model, api.ApiKey, ContextCaptions(_m));
@@ -385,7 +388,7 @@ namespace FolderssVoice
         {
             bool local = _engine == EngineLocal;
             string target = local ? "이 PC에서 처리"
-                : _engine == EngineServer ? "→ " + (ApiEndpoint.HostOf(ApiSettings.Load(_m).Endpoint ?? "") is string h && h.Length > 0 ? h : "서버") + " 전송"
+                : _engine == EngineServer ? "→ " + (ApiEndpoint.HostOf(LiveCaptionSettings.Server(_m).Endpoint ?? "") is string h && h.Length > 0 ? h : "서버") + " 전송"
                 : "→ Microsoft 전송";
             _whereText.Text = target;
             var brush = local ? System.Windows.Media.Brushes.SeaGreen : System.Windows.Media.Brushes.DarkOrange;

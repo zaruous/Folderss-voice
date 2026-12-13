@@ -26,8 +26,20 @@ namespace FolderssVoice
     {
         // ───────────────────────── 마이크 볼륨·자동 맞춤 ─────────────────────────
 
+        /// <summary>PC 소리 입력: 출력 장치 볼륨은 건드리지 않는다.</summary>
+        private void OpenMicVolumeNone()
+        {
+            CloseMicVolume();
+            ShowMicVolume();
+        }
+
         private void OpenMicVolume()
         {
+            if (SelectedIsLoopback)
+            {
+                OpenMicVolumeNone();
+                return;
+            }
             CloseMicVolume();
             try
             {

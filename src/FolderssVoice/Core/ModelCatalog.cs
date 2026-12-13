@@ -137,11 +137,11 @@ namespace FolderssVoice.Core
         public const string ApiKeyName = "api";
 
         /// <summary>외부 인식 서버 선택 항목. 화자 분리 모델만 이 PC에 필요하다.</summary>
-        public static AsrModel Api(string displayName, string url, string model, string apiKey)
+        public static AsrModel Api(string id, string displayName, string url, string model, string apiKey)
         {
             return new AsrModel
             {
-                Key = ApiKeyName,
+                Key = ApiKeyName + ":" + id,
                 DisplayName = "서버: " + displayName + " (녹음 전송)",
                 Kind = "api",
                 Models = new ModelFile[0],

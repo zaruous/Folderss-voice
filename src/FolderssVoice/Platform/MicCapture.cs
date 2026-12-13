@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using FolderssVoice.Core;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
@@ -11,11 +12,21 @@ namespace FolderssVoice.Platform
         public string Id { get; set; }
         public string Name { get; set; }
         public bool IsDefault { get; set; }
-        public override string ToString() { return IsDefault ? Name + " (기본)" : Name; }
+        /// <summary>출력 장치(스피커·헤드폰)로 나가는 소리를 받는 "PC 소리" 입력(WASAPI 루프백).</summary>
+        public bool IsLoopback { get; set; }
+        /// <summary>설정에 저장하는 값: 루프백이면 앞에 <c>loopback:</c>.</summary>
+        public string SettingValue { get { return IsLoopback ? LoopbackPrefix + Id : Id; } }
+        public const string LoopbackPrefix = "loopback:";
+        public override string ToString()
+        {
+            return IsLoopback ? "PC 소리 — " + Name + (IsDefault ? " (기본 출력)" : "") : IsDefault ? Name + " (기본)" : Name;
+        }
     }
 
     /// <summary>
     /// WASAPI 공유 모드 마이크 캡처. 장치 기본 형식으로 받아 모노 float로 바꿔 <see cref="Samples"/>로 넘긴다.
+    /// <c>loopback</c>이면 출력 장치(스피커·헤드폰)로 나가는 소리의 사본을 받는다("PC 소리" — 넷플릭스·유튜브 자막용).
+    /// 루프백은 재생이 없으면 데이터를 보내지 않으므로 그동안 무음을 채워 보낸다(실시간 자막의 말 끝 판정·화면이 멈추지 않게).
     /// 장치 입력 볼륨(Windows 전역 설정)은 건드리지 않는다.
     /// <see cref="Samples"/>·<see cref="Faulted"/>는 캡처 스레드에서 온다 — 여기서 처리되지 않은 예외는 Folderss를 종료시키므로 이 클래스가 모두 잡는다.
     /// </summary>
@@ -30,15 +41,21 @@ namespace FolderssVoice.Platform
         private readonly int _channels;
         private float[] _mono = new float[4800];
         private bool _disposed;
+        private readonly object _emitLock = new object();     // 캡처 스레드와 무음 채우기 타이머가 Samples를 겹쳐 부르지 않게
+        private System.Threading.Timer _silenceFill;
+        private long _lastDataTicks;
+        private float[] _zeros;
 
-        public MicCapture(string deviceId)
+        public MicCapture(string deviceId, bool loopback = false)
         {
+            IsLoopback = loopback;
+            var flow = loopback ? DataFlow.Render : DataFlow.Capture;
             using (var enumerator = new MMDeviceEnumerator())
                 _device = string.IsNullOrEmpty(deviceId)
-                    ? enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console)
+                    ? enumerator.GetDefaultAudioEndpoint(flow, Role.Console)
                     : enumerator.GetDevice(deviceId);
             DeviceName = _device.FriendlyName;
-            _capture = new WasapiCapture(_device);
+            _capture = loopback ? new WasapiLoopbackCapture(_device) : new WasapiCapture(_device);
             var format = _capture.WaveFormat;
             _kind = KindOf(format);
             _channels = format.Channels;
@@ -49,6 +66,7 @@ namespace FolderssVoice.Platform
 
         public string DeviceName { get; }
         public int SampleRate { get; }
+        public bool IsLoopback { get; }
 
         /// <summary>장치 음소거 플래그(Windows 소리 설정). 읽지 못하면 false.</summary>
         public bool DeviceMuted
@@ -68,7 +86,34 @@ namespace FolderssVoice.Platform
 
         public void Start()
         {
+            _lastDataTicks = DateTime.UtcNow.Ticks;
             _capture.StartRecording();
+            if (IsLoopback)
+            {
+                _zeros = new float[SampleRate / 10];
+                _silenceFill = new System.Threading.Timer(_ => FillSilence(), null, 100, 100);
+            }
+        }
+
+        /// <summary>루프백: 0.15초 넘게 데이터가 없으면(재생 없음) 0.1초 무음을 보낸다.</summary>
+        private void FillSilence()
+        {
+            if (_disposed || (DateTime.UtcNow.Ticks - Interlocked.Read(ref _lastDataTicks)) < TimeSpan.TicksPerMillisecond * 150)
+                return;
+            try
+            {
+                lock (_emitLock)
+                {
+                    if (_disposed)
+                        return;
+                    Array.Clear(_zeros, 0, _zeros.Length);       // 처리기가 배열을 고쳤을 수 있다(게인 적용)
+                    Samples?.Invoke(_zeros, _zeros.Length);
+                }
+            }
+            catch (Exception ex)
+            {
+                RaiseFaulted(ex);
+            }
         }
 
         public void Dispose()
@@ -76,6 +121,7 @@ namespace FolderssVoice.Platform
             if (_disposed)
                 return;
             _disposed = true;
+            _silenceFill?.Dispose();
             _capture.DataAvailable -= OnData;
             _capture.RecordingStopped -= OnStopped;
             try { _capture.StopRecording(); } catch (Exception) { }
@@ -90,8 +136,14 @@ namespace FolderssVoice.Platform
                 int frames = e.BytesRecorded / (AudioMath.BytesPerSample(_kind) * _channels);
                 if (_mono.Length < frames)
                     _mono = new float[frames];
-                int n = AudioMath.ToMonoFloat(e.Buffer, e.BytesRecorded, _kind, _channels, _mono);
-                Samples?.Invoke(_mono, n);
+                if (frames == 0)
+                    return;
+                Interlocked.Exchange(ref _lastDataTicks, DateTime.UtcNow.Ticks);
+                lock (_emitLock)
+                {
+                    int n = AudioMath.ToMonoFloat(e.Buffer, e.BytesRecorded, _kind, _channels, _mono);
+                    Samples?.Invoke(_mono, n);
+                }
             }
             catch (Exception ex)
             {
@@ -148,6 +200,27 @@ namespace FolderssVoice.Platform
                 {
                     using (d)
                         list.Add(new CaptureDevice { Id = d.ID, Name = d.FriendlyName, IsDefault = d.ID == defaultId });
+                }
+            }
+            list.Sort((a, b) => a.IsDefault == b.IsDefault ? string.Compare(a.Name, b.Name, StringComparison.CurrentCulture) : (a.IsDefault ? -1 : 1));
+            list.AddRange(ListOutputs());
+            return list;
+        }
+
+        /// <summary>"PC 소리" 입력이 될 출력 장치(스피커·헤드폰). 기본 출력이 맨 앞. 마이크 목록 뒤에 붙인다.</summary>
+        private static List<CaptureDevice> ListOutputs()
+        {
+            var list = new List<CaptureDevice>();
+            using (var enumerator = new MMDeviceEnumerator())
+            {
+                string defaultId = null;
+                if (enumerator.HasDefaultAudioEndpoint(DataFlow.Render, Role.Console))
+                    using (var d = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Console))
+                        defaultId = d.ID;
+                foreach (var d in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+                {
+                    using (d)
+                        list.Add(new CaptureDevice { Id = d.ID, Name = d.FriendlyName, IsDefault = d.ID == defaultId, IsLoopback = true });
                 }
             }
             list.Sort((a, b) => a.IsDefault == b.IsDefault ? string.Compare(a.Name, b.Name, StringComparison.CurrentCulture) : (a.IsDefault ? -1 : 1));

@@ -25,6 +25,9 @@ namespace FolderssVoice
 
         public static string ModelFolder(IPluginManager m) { return Path.Combine(m.DataDirectory, "models"); }
 
+        /// <summary>엔진이 '서버'일 때 쓸 서버(설정 > 녹음기 > 외부 서버 목록에서 고른 것). 없으면 빈 서버(Usable false).</summary>
+        public static ApiSettings Server(IPluginManager m) { return ApiServers.Find(m, Get(m, LiveCaptionPanel.KeyServer)); }
+
         public static string Engine(IPluginManager m)
         {
             string e = Get(m, LiveCaptionPanel.KeyEngine);
@@ -64,7 +67,7 @@ namespace FolderssVoice
             switch (engine)
             {
                 case EngineServer:
-                    var api = ApiSettings.Load(m);
+                    var api = Server(m);
                     return "서버: " + (api.Usable ? api.DisplayName : "외부 인식 서버");
                 case EngineWindows: return "Windows 음성 인식";
                 default: return "이 PC (sherpa-onnx)";
@@ -78,11 +81,11 @@ namespace FolderssVoice
             switch (engine)
             {
                 case EngineServer:
-                    var api = ApiSettings.Load(m);
+                    var api = Server(m);
                     return api.Usable ? null
-                        : string.IsNullOrWhiteSpace(api.Url) ? "설정 > 녹음기에서 외부 인식 서버 주소를 넣고 전송을 허용해야 켤 수 있습니다."
-                        : api.Endpoint == null ? "설정 > 녹음기의 서버 주소가 올바르지 않습니다."
-                        : "설정 > 녹음기에서 이 서버로의 전송 허용이 꺼져 있습니다.";
+                        : string.IsNullOrWhiteSpace(api.Url) ? "설정 > 녹음기 > 외부 서버에서 서버를 추가하고 전송을 허용해야 켤 수 있습니다."
+                        : api.Endpoint == null ? "설정 > 녹음기 > 외부 서버의 주소가 올바르지 않습니다(" + api.DisplayName + ")."
+                        : "설정 > 녹음기 > 외부 서버에서 " + api.DisplayName + "로의 전송 허용이 꺼져 있습니다.";
                 case EngineWindows:
                     return Get(m, LiveCaptionPanel.KeyWindowsAllowed) == "true" ? null
                         : "설정 > 녹음기에서 'Windows 온라인 음성 인식으로 실시간 자막'을 허용해야 켤 수 있습니다(음성이 Microsoft로 갑니다).";
