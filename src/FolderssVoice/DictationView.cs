@@ -55,20 +55,20 @@ namespace FolderssVoice
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             var top = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-            _voiceTypingButton = Id(new Button { Content = "🎤 Win+H 음성 입력", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 12, 0),
+            _voiceTypingButton = UiKit.Id(new Button { Content = "🎤 Win+H 음성 입력", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 12, 0),
                 ToolTip = "Windows 음성 입력(Win+H)을 글 칸 끝에서 켭니다. Windows 기능이라 음성이 Microsoft로 갑니다.\n" +
                           "몇 초 조용하거나 다른 창으로 포커스가 옮겨지면 Windows가 끄므로 다시 누르세요. 이미 켜져 있을 때 누르면 꺼집니다." }, "DictationVoiceTyping");
             _voiceTypingButton.Click += (s, e) => StartVoiceTyping();
             DockPanel.SetDock(_voiceTypingButton, Dock.Left);
             top.Children.Add(_voiceTypingButton);
-            _status = Id(new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
+            _status = UiKit.Id(new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
                 Text = "포커스가 바뀌어도 끊기지 않는 받아쓰기는 음성 관리자의 '실시간 자막'을 쓰세요." }, "DictationStatus");
             _status.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryText");
             top.Children.Add(_status);
             SetRow(top, 0);
             Children.Add(top);
 
-            _text = Id(new TextBox { AcceptsReturn = true, AcceptsTab = false, TextWrapping = TextWrapping.Wrap, FontSize = 15, Padding = new Thickness(6),
+            _text = UiKit.Id(new TextBox { AcceptsReturn = true, AcceptsTab = false, TextWrapping = TextWrapping.Wrap, FontSize = 15, Padding = new Thickness(6),
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, "DictationText");
             _text.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
             _text.SetResourceReference(Control.BackgroundProperty, "ControlBackground");
@@ -80,11 +80,11 @@ namespace FolderssVoice
 
             var bottom = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-            var copy = Id(SmallButton("복사"), "DictationCopy");
+            var copy = UiKit.Id(SmallButton("복사"), "DictationCopy");
             copy.Click += (s, e) => Copy();
-            var save = Id(SmallButton("저장…"), "DictationSave");
+            var save = UiKit.Id(SmallButton("저장…"), "DictationSave");
             save.Click += (s, e) => SaveAs();
-            var clear = Id(SmallButton("지우기"), "DictationClear");
+            var clear = UiKit.Id(SmallButton("지우기"), "DictationClear");
             clear.ToolTip = "글을 모두 지웁니다(Ctrl+Z로 되돌릴 수 있음)";
             clear.Click += (s, e) => { _text.Focus(); _text.SelectAll(); _text.SelectedText = ""; };
             buttons.Children.Add(copy);
@@ -98,12 +98,6 @@ namespace FolderssVoice
             bottom.Children.Add(hint);
             SetRow(bottom, 2);
             Children.Add(bottom);
-        }
-
-        private static T Id<T>(T element, string id) where T : DependencyObject
-        {
-            AutomationProperties.SetAutomationId(element, id);
-            return element;
         }
 
         private static Button SmallButton(string text)

@@ -80,7 +80,7 @@ namespace FolderssVoice.UiTests
                     Assert.Equal("(2)", Ui.ById<TextBlock>(window, "FileCount").Text);
                     Ui.Select(list, 0);   // 최근 것 = broken
                 });
-                var repair = Ui.ById<Button>(window, "RepairButton");
+                var repair = await ui.WaitFor(() => Ui.ById<Button>(window, "RepairButton"), Wait, "복구 버튼");    // UI 스레드에서 찾는다
                 await ui.WaitUntil(() => repair.Visibility == Visibility.Visible, Wait, "복구 버튼");
                 ui.Run(() => Assert.False(Ui.ById<Button>(window, "PlayButton").IsEnabled));
                 _out.WriteLine("캡처: " + ui.Run(() => Ui.Snap(window, plugin.ShotFolder, "file-list")));
@@ -180,7 +180,7 @@ namespace FolderssVoice.UiTests
                 var files = await ui.WaitFor(() => Ui.ById<ListBox>(window, "FileList"), Wait, "파일 목록");
                 await ui.WaitUntil(() => files.Items.Count == 1, Wait, "녹음 한 개");
                 ui.Run(() => Ui.Select(files, 0));
-                var lines = Ui.ById<ListBox>(window, "TranscriptList");
+                var lines = await ui.WaitFor(() => Ui.ById<ListBox>(window, "TranscriptList"), Wait, "자막 목록");    // UI 스레드에서 찾는다
                 await ui.WaitUntil(() => lines.Items.Count == 3, Wait, "자막 세 줄");
                 var name = await ui.WaitFor(() => Ui.ById<TextBox>(window, "SpeakerName_S1"), Wait, "화자 1 이름 칸");
                 ui.Run(() =>

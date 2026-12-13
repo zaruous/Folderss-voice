@@ -26,7 +26,6 @@ namespace FolderssVoice
     {
         private const string KeyAsr = "asrModel", KeySpeakers = "speakerCount";
         private static readonly FontFamily Mono = new FontFamily("Cascadia Mono, Consolas, Courier New");
-        private static HttpClient _http;
 
         private readonly IPluginManager _m;
         private readonly Action<double> _playAt;
@@ -82,7 +81,7 @@ namespace FolderssVoice
             // 제목("자막")은 녹음기 화면의 자막 섹션 머리([실시간 | 녹음 파일])가 맡는다
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
             DockPanel.SetDock(buttons, Dock.Right);
-            _asrCombo = Id(new ComboBox { Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, MaxWidth = 230,
+            _asrCombo = UiKit.Id(new ComboBox { Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, MaxWidth = 230,
                 ToolTip = "받아쓰기 방식. 모델 항목은 이 PC에서만 돌고, '서버' 항목은 설정에서 허용한 서버로 잘라낸 소리를 보냅니다." }, "AsrCombo");
             RefreshAsrChoices();
             _asrCombo.DropDownOpened += (s, e) => RefreshAsrChoices();     // 설정 창에서 서버를 바꿨을 수 있다
@@ -92,7 +91,7 @@ namespace FolderssVoice
                     Save(KeyAsr, chosen.Key);
                 UpdateWhere();
             };
-            _countCombo = Id(new ComboBox { Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center,
+            _countCombo = UiKit.Id(new ComboBox { Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = "말한 사람 수. 알면 정해 주는 쪽이 정확합니다." }, "SpeakerCountCombo");
             _countCombo.Items.Add("화자 수 자동");
             for (int n = 1; n <= 8; n++)
@@ -100,9 +99,9 @@ namespace FolderssVoice
             int saved;
             _countCombo.SelectedIndex = int.TryParse(Setting(KeySpeakers), out saved) && saved >= 0 && saved <= 8 ? saved : 0;
             _countCombo.SelectionChanged += (s, e) => Save(KeySpeakers, _countCombo.SelectedIndex.ToString());
-            _makeButton = Id(SmallButton("자막 만들기", "화자를 나누고 받아씁니다(이 PC에서 처리)"), "MakeTranscriptButton");
+            _makeButton = UiKit.Id(UiKit.SmallButton("자막 만들기", "화자를 나누고 받아씁니다(이 PC에서 처리)"), "MakeTranscriptButton");
             _makeButton.Click += (s, e) => OnMake();
-            _srtButton = Id(SmallButton("SRT 내보내기", "녹음 옆에 같은 이름의 .srt로 저장"), "SrtButton");
+            _srtButton = UiKit.Id(UiKit.SmallButton("SRT 내보내기", "녹음 옆에 같은 이름의 .srt로 저장"), "SrtButton");
             _srtButton.Click += (s, e) => ExportSrt();
             // 처리 위치: 고른 받아쓰기가 이 PC인지 서버로 보내는지(Codex UX 리뷰 1)
             _whereText = new TextBlock { FontSize = 10.5 };
@@ -115,21 +114,21 @@ namespace FolderssVoice
             buttons.Children.Add(_makeButton);
             buttons.Children.Add(_srtButton);
             head.Children.Add(buttons);
-            _fileText = Id(new TextBlock { Margin = new Thickness(8, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, "TranscriptFileText");
+            _fileText = UiKit.Id(new TextBlock { Margin = new Thickness(8, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, "TranscriptFileText");
             _fileText.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryText");
             head.Children.Add(_fileText);
             Children.Add(head);
 
             var busy = new DockPanel { Margin = new Thickness(0, 0, 0, 6), Visibility = Visibility.Collapsed };
-            _cancelButton = Id(SmallButton("취소", null), "TranscriptCancelButton");
+            _cancelButton = UiKit.Id(UiKit.SmallButton("취소", null), "TranscriptCancelButton");
             _cancelButton.Margin = new Thickness(6, 0, 0, 0);
             _cancelButton.Click += (s, e) => _cancel?.Cancel();
             DockPanel.SetDock(_cancelButton, Dock.Right);
             busy.Children.Add(_cancelButton);
-            _busyText = Id(new TextBlock { Width = 210, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, "TranscriptBusyText");
+            _busyText = UiKit.Id(new TextBlock { Width = 210, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, "TranscriptBusyText");
             DockPanel.SetDock(_busyText, Dock.Left);
             busy.Children.Add(_busyText);
-            _bar = Id(new ProgressBar { Height = 8, Minimum = 0, Maximum = 1, VerticalAlignment = VerticalAlignment.Center }, "TranscriptProgress");
+            _bar = UiKit.Id(new ProgressBar { Height = 8, Minimum = 0, Maximum = 1, VerticalAlignment = VerticalAlignment.Center }, "TranscriptProgress");
             busy.Children.Add(_bar);
             _busyPanel = busy;
             SetRow(busy, 1);
@@ -140,23 +139,23 @@ namespace FolderssVoice
             Children.Add(_prompt);
 
             var speakerRow = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-            _overlapCheck = Id(new CheckBox { Content = "잘라낼 때 겹친 구간 포함", VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 4, 0, 0),
+            _overlapCheck = UiKit.Id(new CheckBox { Content = "잘라낼 때 겹친 구간 포함", VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 4, 0, 0),
                 ToolTip = "두 사람이 동시에 말한 구간에는 다른 사람 목소리가 함께 들어 있습니다. 기본은 뺍니다." }, "OverlapCheck");
             _overlapCheck.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
             DockPanel.SetDock(_overlapCheck, Dock.Right);
             speakerRow.Children.Add(_overlapCheck);
-            _speakers = Id(new WrapPanel(), "SpeakerPanel");
+            _speakers = UiKit.Id(new WrapPanel(), "SpeakerPanel");
             speakerRow.Children.Add(_speakers);
             SetRow(speakerRow, 3);
             Children.Add(speakerRow);
 
-            _list = Id(new ListBox { HorizontalContentAlignment = HorizontalAlignment.Stretch, BorderThickness = new Thickness(1) }, "TranscriptList");
+            _list = UiKit.Id(new ListBox { HorizontalContentAlignment = HorizontalAlignment.Stretch, BorderThickness = new Thickness(1) }, "TranscriptList");
             ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
             _list.SetResourceReference(BackgroundProperty, "PanelBackground");
             _list.SetResourceReference(Control.BorderBrushProperty, "BorderBrush");
             SetRow(_list, 4);
             Children.Add(_list);
-            _hint = Id(new TextBlock { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Left, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6, 6, 6, 6), IsHitTestVisible = false }, "TranscriptHint");
+            _hint = UiKit.Id(new TextBlock { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Left, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6, 6, 6, 6), IsHitTestVisible = false }, "TranscriptHint");
             _hint.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryText");
             SetRow(_hint, 4);
             Children.Add(_hint);
@@ -183,17 +182,6 @@ namespace FolderssVoice
             {
                 _refreshingAsr = false;
             }
-        }
-
-        private static T Id<T>(T element, string automationId) where T : DependencyObject
-        {
-            AutomationProperties.SetAutomationId(element, automationId);
-            return element;
-        }
-
-        private static Button SmallButton(string text, string tip)
-        {
-            return new Button { Content = text, Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 4, 0), ToolTip = tip, VerticalAlignment = VerticalAlignment.Center };
         }
 
         // ───────────────────────── 파일 고르기·표시 ─────────────────────────
@@ -289,7 +277,7 @@ namespace FolderssVoice
             foreach (var speaker in _transcript.Speakers)
             {
                 var s = speaker;
-                var name = Id(new TextBox { Text = s.Name, Width = 92, VerticalAlignment = VerticalAlignment.Center, ToolTip = "이름을 바꾸면 이 화자의 모든 줄에 반영됩니다" }, "SpeakerName_" + s.Id);
+                var name = UiKit.Id(new TextBox { Text = s.Name, Width = 92, VerticalAlignment = VerticalAlignment.Center, ToolTip = "이름을 바꾸면 이 화자의 모든 줄에 반영됩니다" }, "SpeakerName_" + s.Id);
                 Action commit = () =>
                 {
                     if (name.Text.Trim() != s.Name)
@@ -303,7 +291,7 @@ namespace FolderssVoice
                 };
                 var time = new TextBlock { Text = Format(_transcript.SpeakerDuration(s.Id).TotalSeconds), FontFamily = Mono, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 5, 0) };
                 time.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryText");
-                var listen = Id(SmallButton("▶", "이 화자의 가장 긴 말부터 들어 보기"), "SpeakerPlay_" + s.Id);
+                var listen = UiKit.Id(UiKit.SmallButton("▶", "이 화자의 가장 긴 말부터 들어 보기"), "SpeakerPlay_" + s.Id);
                 listen.Margin = new Thickness(0, 0, 2, 0);
                 listen.Click += (o, e) =>
                 {
@@ -311,7 +299,7 @@ namespace FolderssVoice
                     if (longest != null)
                         _playAt(longest.Start);
                 };
-                var cut = Id(SmallButton("잘라내기", "이 화자가 말한 구간만 이어 붙인 새 WAV를 만듭니다"), "SpeakerCut_" + s.Id);
+                var cut = UiKit.Id(UiKit.SmallButton("잘라내기", "이 화자가 말한 구간만 이어 붙인 새 WAV를 만듭니다"), "SpeakerCut_" + s.Id);
                 cut.Margin = new Thickness(0);
                 cut.Click += (o, e) => CutSpeaker(s);
                 var row = new StackPanel { Orientation = Orientation.Horizontal };
@@ -541,7 +529,7 @@ namespace FolderssVoice
                 {
                     var watch = Stopwatch.StartNew();
                     long last = -1000;
-                    await ModelCatalog.DownloadAsync(Http(), ModelFolder, download, (done, total, name) =>
+                    await ModelCatalog.DownloadAsync(SharedHttp.Downloads, ModelFolder, download, (done, total, name) =>
                     {
                         if (watch.ElapsedMilliseconds - last < 200)
                             return;
@@ -629,17 +617,6 @@ namespace FolderssVoice
             }
         }
 
-        private static HttpClient Http()
-        {
-            if (_http == null)
-            {
-                var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("FolderssVoice/1.0");
-                _http = http;
-            }
-            return _http;
-        }
-
         // ───────────────────────── 공통 ─────────────────────────
 
         /// <summary>패널 안 확인 줄: 문구 + 버튼들. 버튼을 누르면 줄을 지우고 동작을 실행한다.</summary>
@@ -647,12 +624,12 @@ namespace FolderssVoice
         {
             _prompt.Children.Clear();
             var box = new StackPanel();
-            box.Children.Add(Id(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) }, "TranscriptPromptText"));
+            box.Children.Add(UiKit.Id(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) }, "TranscriptPromptText"));
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             foreach (var choice in choices)
             {
                 var c = choice;
-                var button = SmallButton(c.Label, null);
+                var button = UiKit.SmallButton(c.Label, null);
                 if (c.Id != null)
                     AutomationProperties.SetAutomationId(button, c.Id);
                 button.Click += (s, e) =>

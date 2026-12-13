@@ -300,8 +300,9 @@ namespace FolderssVoice.Platform
                         chunk = _pending.Count > 0 ? _pending.Dequeue() : null;
                         queued = _pending.Count;
                     }
-                    string level = "";
                     if (LiveTrace.Enabled && (DateTime.UtcNow - lastStat).TotalSeconds >= 5)
+                    {
+                        string level;
                         lock (_gate)
                         {
                             double rms = _levelSamples > 0 ? Math.Sqrt(_sumSquares / _levelSamples) : 0;
@@ -310,8 +311,6 @@ namespace FolderssVoice.Platform
                             _sumSquares = 0;
                             _levelSamples = 0;
                         }
-                    if (LiveTrace.Enabled && (DateTime.UtcNow - lastStat).TotalSeconds >= 5)
-                    {
                         lastStat = DateTime.UtcNow;
                         LiveTrace.Write("queue", "pushed=" + Interlocked.Read(ref _pushedChunks) + " written=" + _writtenChunks + " queued=" + queued
                             + " dropped=" + _droppedChunks + " audio=" + (Interlocked.Read(ref _pushedSamples) / (double)Math.Max(1, _rate)).ToString("0.0", CultureInfo.InvariantCulture) + "s ready=" + _ready + level);

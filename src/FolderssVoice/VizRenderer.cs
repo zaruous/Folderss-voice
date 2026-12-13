@@ -1,0 +1,236 @@
+using System;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using FolderssVoice.Core;
+
+namespace FolderssVoice
+{
+    /// <summary>
+    /// 녹음기 시각화 그리기: 한 비트맵(늘려서 그림)에 왼쪽 위 스펙트로그램(0 ~ SGW), 오른쪽 위 지금 스펙트럼(SPX ~ BW), 아래 파형(WY ~ BH).
+    /// 위 둘은 로그 주파수 행(SH)을 같이 쓴다. 예전에는 <c>RecorderView</c> 안에 있었다(agy 코드 구조 리뷰 — 책임 분리).
+    /// <see cref="PushSamples"/>만 캡처 스레드에서 부르고, 나머지는 UI 스레드.
+    /// </summary>
+    internal sealed class VizRenderer
+    {
+        public const int BW = 560, BH = 240, SGW = 420, SPX = 426, SH = 176, WY = 184;
+        private const double FMin = 50;
+        private const double DbFloor = -100, DbRange = 80;     // 색 범위: -100 ~ -20 dBFS
+        private const int WaveRing = 24000;
+        private static readonly int Bg = unchecked((int)0xFF0E1013);
+        private static readonly int HighBandBg = unchecked((int)0xFF191A2A);
+        private static readonly int[] Palette = BuildPalette();
+        private static readonly FontFamily Mono = new FontFamily("Cascadia Mono, Consolas, Courier New");
+
+        private readonly int[] _pixels = new int[BW * BH];
+        private readonly float[] _specSmooth = new float[SH];
+        private readonly object _waveLock = new object();
+        private readonly float[] _wave = new float[WaveRing];
+        private int _wavePos;
+        private double _fMax = 8000;
+        private int[] _rowLo, _rowHi;
+        private float[] _lastFrame;
+        private Canvas _axis;
+
+        public VizRenderer()
+        {
+            Bitmap = new WriteableBitmap(BW, BH, 96, 96, PixelFormats.Bgra32, null);
+            Clear();
+        }
+
+        public WriteableBitmap Bitmap { get; }
+
+        /// <summary>캡처 스레드: 파형 링 버퍼에 샘플을 넣는다.</summary>
+        public void PushSamples(float[] samples, int count)
+        {
+            lock (_waveLock)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    _wave[_wavePos] = samples[i];
+                    if (++_wavePos == WaveRing)
+                        _wavePos = 0;
+                }
+            }
+        }
+
+        /// <summary>화면 갱신: 지금 스펙트럼(<paramref name="fresh"/> = 이번에 새 프레임이 있었음)과 파형을 그리고 비트맵에 올린다.</summary>
+        public void Present(bool fresh)
+        {
+            if (_lastFrame != null)
+                DrawSpectrum(_lastFrame, fresh);
+            DrawWave();
+            RenderBitmap();
+        }
+
+        /// <summary>비트맵 행 y(0 = 위)마다 담당할 FFT 빈 범위. 세로축은 로그 주파수(FMin ~ fMax).</summary>
+        public void Reset(SpectrumAnalyzer analyzer)
+        {
+            _fMax = Math.Min(8000, analyzer.SampleRate / 2.0 * 0.95);
+            _rowLo = new int[SH];
+            _rowHi = new int[SH];
+            for (int y = 0; y < SH; y++)
+            {
+                double fTop = RowFrequency(y - 0.5), fBottom = RowFrequency(y + 0.5);
+                int lo = (int)Math.Floor(fBottom / analyzer.BinHz), hi = (int)Math.Ceiling(fTop / analyzer.BinHz);
+                lo = Math.Max(1, Math.Min(analyzer.BinCount - 1, lo));
+                hi = Math.Max(lo, Math.Min(analyzer.BinCount - 1, hi));
+                _rowLo[y] = lo;
+                _rowHi[y] = hi;
+            }
+        }
+
+        private double RowFrequency(double y)
+        {
+            return FMin * Math.Pow(_fMax / FMin, (SH - 1 - y) / (SH - 1));
+        }
+
+        private float RowLevel(float[] frame, int y)
+        {
+            float max = float.MinValue;
+            for (int k = _rowLo[y]; k <= _rowHi[y] && k < frame.Length; k++)
+                if (frame[k] > max)
+                    max = frame[k];
+            return (float)Math.Max(0, Math.Min(1, (max - DbFloor) / DbRange));
+        }
+
+        /// <summary>새 FFT 프레임: 스펙트로그램을 한 칸 밀고 오른쪽 끝에 그린다.</summary>
+        public void AddFrame(float[] frame)
+        {
+            _lastFrame = frame;
+            if (_rowLo == null)
+                return;
+            for (int y = 0; y < SH; y++)
+            {
+                int row = y * BW;
+                Array.Copy(_pixels, row + 1, _pixels, row, SGW - 1);
+                _pixels[row + SGW - 1] = Palette[(int)(RowLevel(frame, y) * (Palette.Length - 1))];
+            }
+        }
+
+        private void DrawSpectrum(float[] frame, bool fresh)
+        {
+            if (_rowLo == null)
+                return;
+            const int width = BW - SPX;
+            for (int y = 0; y < SH; y++)
+            {
+                float v = RowLevel(frame, y);
+                float s = _specSmooth[y];
+                s = fresh && v > s ? v : Math.Max(v, s - 0.015f);   // 빨리 오르고 천천히 내려감
+                _specSmooth[y] = s;
+                int len = (int)(s * width);
+                int color = Palette[(int)(Math.Min(1, s * 0.85 + 0.15) * (Palette.Length - 1))];
+                int back = RowFrequency(y) >= MicHealth.HfFrom ? HighBandBg : Bg;     // 마이크 상태의 "고음" 대역을 살짝 칠해 둔다
+                int row = y * BW + SPX;
+                for (int x = 0; x < width; x++)
+                    _pixels[row + x] = x < len ? color : back;
+            }
+        }
+
+        private readonly float[] _waveCopy = new float[WaveRing];      // 그릴 때 쓰는 사본(33ms마다 새로 만들지 않게)
+
+        private void DrawWave()
+        {
+            var copy = _waveCopy;
+            int pos;
+            lock (_waveLock)
+            {
+                Array.Copy(_wave, copy, WaveRing);
+                pos = _wavePos;
+            }
+            for (int i = WY * BW; i < BH * BW; i++)
+                _pixels[i] = Bg;
+            int half = (BH - WY) / 2, mid = WY + half;
+            int grid = unchecked((int)0xFF2B3037), line = unchecked((int)0xFF4F8CFF);
+            for (int x = 0; x < BW; x++)
+                _pixels[mid * BW + x] = grid;
+            int per = WaveRing / BW;
+            for (int x = 0; x < BW; x++)
+            {
+                float lo = 0, hi = 0;
+                for (int k = 0; k < per; k++)
+                {
+                    float v = copy[(pos + x * per + k) % WaveRing];
+                    if (v < lo) lo = v;
+                    if (v > hi) hi = v;
+                }
+                int yTop = mid - (int)(hi * (half - 1)), yBottom = mid - (int)(lo * (half - 1));
+                for (int y = Math.Max(WY, yTop); y <= Math.Min(BH - 1, yBottom); y++)
+                    _pixels[y * BW + x] = line;
+            }
+        }
+
+        public void Clear()
+        {
+            for (int i = 0; i < _pixels.Length; i++)
+                _pixels[i] = Bg;
+            RenderBitmap();
+        }
+
+        private void RenderBitmap()
+        {
+            Bitmap.WritePixels(new Int32Rect(0, 0, BW, BH), _pixels, BW * 4, 0);
+        }
+
+        /// <summary>왼쪽 주파수 눈금(위쪽 영역만)과 세 영역 이름을 <paramref name="axis"/>에 다시 그린다(크기가 바뀔 때).</summary>
+        public void LayoutAxis(Canvas axis)
+        {
+            _axis = axis;
+            _axis.Children.Clear();
+            if (_axis.ActualHeight <= 0)
+                return;
+            double h = _axis.ActualHeight * SH / BH;          // 주파수 축은 위쪽(스펙트로그램·스펙트럼)만
+            var fg = new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF));
+            foreach (double f in new double[] { 100, 250, 500, 1000, 2000, 4000, 8000 })
+            {
+                if (f > _fMax)
+                    continue;
+                double frac = 1 - Math.Log(f / FMin) / Math.Log(_fMax / FMin);
+                double y = frac * h;
+                var t = new TextBlock { Text = f >= 1000 ? (f / 1000) + "k" : f.ToString(CultureInfo.InvariantCulture), FontFamily = Mono, FontSize = 10, Foreground = fg };
+                Canvas.SetLeft(t, 6);
+                Canvas.SetTop(t, Math.Max(0, Math.Min(h - 13, y - 7)));
+                _axis.Children.Add(t);
+                var tick = new Rectangle { Width = 6, Height = 1, Fill = fg };
+                Canvas.SetLeft(tick, 33);
+                Canvas.SetTop(tick, Math.Max(0, Math.Min(h - 1, y)));
+                _axis.Children.Add(tick);
+            }
+            // 영역 이름: 이미지는 왼쪽 40px 뒤로 늘려 그린다
+            double imgW = Math.Max(0, _axis.ActualWidth - 40);
+            Caption("스펙트로그램 (시간 →)", 40 + 4, 2);
+            Caption("스펙트럼", 40 + imgW * SPX / BW + 4, 2);
+            Caption("파형", 40 + 4, _axis.ActualHeight * WY / BH + 1);
+        }
+
+        private void Caption(string text, double x, double y)
+        {
+            var t = new TextBlock { Text = text, FontSize = 10.5, Foreground = new SolidColorBrush(Color.FromRgb(0xC8, 0xCD, 0xD6)), Padding = new Thickness(3, 0, 3, 0),
+                Background = new SolidColorBrush(Color.FromArgb(0x99, 0x0E, 0x10, 0x13)) };
+            Canvas.SetLeft(t, x);
+            Canvas.SetTop(t, y);
+            _axis.Children.Add(t);
+        }
+
+        private static int[] BuildPalette()
+        {
+            var stops = new[] { new[] { 14, 16, 19 }, new[] { 29, 52, 110 }, new[] { 34, 140, 170 }, new[] { 120, 200, 120 }, new[] { 250, 220, 80 }, new[] { 255, 250, 220 } };
+            var p = new int[256];
+            for (int i = 0; i < 256; i++)
+            {
+                double x = i / 255.0 * (stops.Length - 1);
+                int a = (int)Math.Floor(x), b = Math.Min(a + 1, stops.Length - 1);
+                double t = x - a;
+                int r = (int)(stops[a][0] + (stops[b][0] - stops[a][0]) * t);
+                int g = (int)(stops[a][1] + (stops[b][1] - stops[a][1]) * t);
+                int bl = (int)(stops[a][2] + (stops[b][2] - stops[a][2]) * t);
+                p[i] = unchecked((int)0xFF000000) | (r << 16) | (g << 8) | bl;
+            }
+            return p;
+        }
+    }
+}

@@ -44,7 +44,6 @@ namespace FolderssVoice
         public const string LiveSuffix = LiveCaptionText.Suffix;
         private const string EngineLocal = LiveCaptionSettings.EngineLocal, EngineServer = LiveCaptionSettings.EngineServer;
         private const int MaxLines = 300;
-        private static HttpClient _http;
 
         private readonly IPluginManager _m;
         private readonly Action<string> _status;
@@ -169,10 +168,12 @@ namespace FolderssVoice
             UpdateButtons();
         }
 
+        /// <summary>머리 줄 오른쪽 작은 버튼(왼쪽 여백 — 오른쪽에 붙여 쌓는다).</summary>
         private static Button SmallButton(string text, string id, string tip)
         {
-            var b = new Button { Content = text, Padding = new Thickness(8, 1, 8, 1), Margin = new Thickness(4, 0, 0, 0), ToolTip = tip, VerticalAlignment = VerticalAlignment.Center };
-            AutomationProperties.SetAutomationId(b, id);
+            var b = UiKit.SmallButton(text, tip, id);
+            b.Padding = new Thickness(8, 1, 8, 1);
+            b.Margin = new Thickness(4, 0, 0, 0);
             return b;
         }
 
@@ -289,7 +290,7 @@ namespace FolderssVoice
                         var api = ApiSettings.Load(_m);
                         if (!api.Usable)
                             return;
-                        live = new ServerLiveEngine(sampleRate, Http(), api.Endpoint, api.Model, api.ApiKey, ContextCaptions(_m));
+                        live = new ServerLiveEngine(sampleRate, SharedHttp.Requests, api.Endpoint, api.Model, api.ApiKey, ContextCaptions(_m));
                         break;
                     default:
                         live = new WindowsLiveEngine(_m.PluginDirectory, Setting(KeyWindowsLanguage));
@@ -538,13 +539,6 @@ namespace FolderssVoice
         {
             try { _m.SetSetting(key, value); }
             catch (Exception ex) { _status("설정을 저장하지 못했습니다: " + ex.Message); }
-        }
-
-        private static HttpClient Http()
-        {
-            if (_http == null)
-                _http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };     // 말 조각 하나(최대 12초)에 충분
-            return _http;
         }
 
     }
