@@ -11,11 +11,12 @@ namespace FolderssVoice.Worker
 {
     /// <summary>
     /// 사용법: FolderssVoice.Worker transcribe --wav 녹음.wav --out 결과.json --seg 분할.onnx --emb 임베딩.onnx
-    ///           --asr whisper|sensevoice --asr-model a.onnx[;b.onnx] --tokens tokens.txt [--lang ko] [--speakers N] [--threads N]
+    ///           --asr whisper|sensevoice|zipformer-ko --asr-model a.onnx[;b.onnx[;c.onnx]] --tokens tokens.txt [--lang ko] [--speakers N] [--threads N]
     ///         또는 --asr api --api-url http://서버/v1/audio/transcriptions [--api-model 이름]  (API 키는 환경 변수 FOLDERSS_VOICE_API_KEY)
     ///         api: 화자 분리는 이 PC에서 하고, 줄마다 잘라낸 소리(16 kHz WAV)만 OpenAI 호환 서버로 보내 글을 받는다.
     /// 표준 출력: 한 줄에 하나씩 "progress 단계 0~1" (단계: load, diarize, recognize). 끝나면 "done".
     /// 오류: 표준 오류에 한 줄, 종료 코드 1. 결과는 <see cref="Transcript"/> JSON.
+    /// 받아쓰기(스트리밍): FolderssVoice.Worker listen … — <see cref="Listener"/>.
     /// </summary>
     internal static class Program
     {
@@ -27,10 +28,22 @@ namespace FolderssVoice.Worker
         private static int Main(string[] args)
         {
             Console.OutputEncoding = new UTF8Encoding(false);
+            if (args.Length > 0 && args[0] == "listen")
+            {
+                try
+                {
+                    return Listener.Run(ParseOptions(args.Skip(1).ToArray()));
+                }
+                catch (Exception ex)
+                {
+                    Listener.Emit(DictationMessage.MakeError(DictationMessage.CodeOther, "이 PC 받아쓰기 엔진 오류: " + ex.Message.Replace('\n', ' '), true));
+                    return 1;
+                }
+            }
             try
             {
                 if (args.Length == 0 || args[0] != "transcribe")
-                    throw new ArgumentException("첫 인수는 transcribe 여야 합니다.");
+                    throw new ArgumentException("첫 인수는 transcribe 또는 listen 이어야 합니다.");
                 var o = ParseOptions(args.Skip(1).ToArray());
                 Transcribe(o);
                 Console.WriteLine("done");
@@ -43,7 +56,7 @@ namespace FolderssVoice.Worker
             }
         }
 
-        private static Dictionary<string, string> ParseOptions(string[] args)
+        internal static Dictionary<string, string> ParseOptions(string[] args)
         {
             var o = new Dictionary<string, string>();
             for (int i = 0; i + 1 < args.Length; i += 2)
@@ -55,7 +68,7 @@ namespace FolderssVoice.Worker
             return o;
         }
 
-        private static string Need(Dictionary<string, string> o, string key)
+        internal static string Need(Dictionary<string, string> o, string key)
         {
             if (!o.TryGetValue(key, out var v) || string.IsNullOrEmpty(v))
                 throw new ArgumentException("--" + key + " 가 필요합니다.");
@@ -95,7 +108,9 @@ namespace FolderssVoice.Worker
             {
                 using (var recognizer = kind == "api"
                     ? (IRecognizer)new ApiRecognizer(Need(o, "api-url"), o.TryGetValue("api-model", out var am) ? am : "whisper-1", lang, Environment.GetEnvironmentVariable("FOLDERSS_VOICE_API_KEY"))
-                    : new LocalRecognizer(CreateRecognizer(kind, Need(o, "asr-model"), Need(o, "tokens"), lang, threads), kind == "whisper"))
+                    : kind == "zipformer-ko"
+                        ? new StreamingRecognizer(Need(o, "asr-model"), Need(o, "tokens"), threads)
+                        : new LocalRecognizer(CreateRecognizer(kind, Need(o, "asr-model"), Need(o, "tokens"), lang, threads), kind == "whisper"))
                 {
                     for (int i = 0; i < lines.Count; i++)
                     {
@@ -171,7 +186,7 @@ namespace FolderssVoice.Worker
             return lines;
         }
 
-        private static OfflineRecognizer CreateRecognizer(string kind, string models, string tokens, string lang, int threads)
+        internal static OfflineRecognizer CreateRecognizer(string kind, string models, string tokens, string lang, int threads)
         {
             var config = new OfflineRecognizerConfig();
             config.ModelConfig.Tokens = tokens;
@@ -202,7 +217,7 @@ namespace FolderssVoice.Worker
             string Recognize(float[] samples, int sampleRate);
         }
 
-        private sealed class LocalRecognizer : IRecognizer
+        internal sealed class LocalRecognizer : IRecognizer
         {
             private readonly OfflineRecognizer _recognizer;
             private readonly bool _whisper;
@@ -217,6 +232,51 @@ namespace FolderssVoice.Worker
                     stream.AcceptWaveform(sampleRate, samples);
                     _recognizer.Decode(stream);
                     return stream.Result.Text;
+                }
+            }
+
+            public void Dispose() { _recognizer.Dispose(); }
+        }
+
+        /// <summary>
+        /// 스트리밍 모델(한국어 Zipformer)로 잘라낸 구간 하나를 인식: 스트림 하나에 끝까지 넣고 입력을 닫은 뒤 결과를 읽는다.
+        /// 끝점 규칙은 끈다(구간 중간 쉼에서 글이 비워지지 않게). 앞에 1초 무음(없으면 첫 낱말들이 빠짐), 끝에 0.6초 무음(마지막 말이 잘리지 않게)을 넣는다.
+        /// </summary>
+        private sealed class StreamingRecognizer : IRecognizer
+        {
+            private readonly OnlineRecognizer _recognizer;
+
+            public StreamingRecognizer(string models, string tokens, int threads)
+            {
+                var files = models.Split(';');
+                if (files.Length != 3)
+                    throw new ArgumentException("zipformer-ko는 --asr-model 인코더;디코더;조이너 세 파일이 필요합니다.");
+                var config = new OnlineRecognizerConfig();
+                config.FeatConfig.SampleRate = 16000;
+                config.FeatConfig.FeatureDim = 80;
+                config.ModelConfig.Transducer.Encoder = files[0];
+                config.ModelConfig.Transducer.Decoder = files[1];
+                config.ModelConfig.Transducer.Joiner = files[2];
+                config.ModelConfig.Tokens = tokens;
+                config.ModelConfig.NumThreads = threads;
+                config.ModelConfig.Provider = "cpu";
+                config.DecodingMethod = "greedy_search";
+                config.MaxActivePaths = 4;
+                config.EnableEndpoint = 0;
+                _recognizer = new OnlineRecognizer(config);
+            }
+
+            public string Recognize(float[] samples, int sampleRate)
+            {
+                using (var stream = _recognizer.CreateStream())
+                {
+                    stream.AcceptWaveform(sampleRate, new float[sampleRate * Listener.LeadSilenceMs / 1000]);    // 앞 무음이 없으면 첫 낱말들을 빠뜨린다
+                    stream.AcceptWaveform(sampleRate, samples);
+                    stream.AcceptWaveform(sampleRate, new float[sampleRate * 6 / 10]);
+                    stream.InputFinished();
+                    while (_recognizer.IsReady(stream))
+                        _recognizer.Decode(stream);
+                    return _recognizer.GetResult(stream).Text;
                 }
             }
 

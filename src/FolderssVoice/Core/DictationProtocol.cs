@@ -24,6 +24,8 @@ namespace FolderssVoice.Core
     public sealed class DictationMessage
     {
         public const string Languages = "languages", Ready = "ready", Partial = "partial", Final = "final", State = "state", Error = "error";
+        /// <summary>이 PC 엔진 2단계: 앞서 낸 final(같은 <see cref="Id"/>)의 글을 더 정확한 모델의 글로 바꾼다.</summary>
+        public const string Revise = "revise";
         public const string CodePrivacy = "privacy", CodeLanguage = "language", CodeMicrophone = "microphone", CodeOther = "other";
 
         private static readonly JsonSerializerOptions Json = new JsonSerializerOptions
@@ -41,6 +43,11 @@ namespace FolderssVoice.Core
         public List<DictationLanguage> Items { get; set; }
         /// <summary>languages: Windows 설정의 음성 언어.</summary>
         public string System { get; set; }
+        /// <summary>final(이 PC 엔진): 말 덩어리 시작·끝, 입력 소리 기준 초. 시작은 글이 처음 나온 때라 실제 말 시작보다 조금 늦다. 다른 엔진은 없음.</summary>
+        public double? Start { get; set; }
+        public double? End { get; set; }
+        /// <summary>final·revise(이 PC 엔진): 말 덩어리 번호(1부터). revise는 같은 번호의 final 글을 바꾼다.</summary>
+        public int? Id { get; set; }
 
         public string ToLine()
         {

@@ -95,11 +95,44 @@ namespace FolderssVoice.Core
                 816730, "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126")
         };
 
+        private const string KoreanStreamingRepo = "k2-fsa/sherpa-onnx-streaming-zipformer-korean-2024-06-16";
+        private const string KoreanStreamingRevision = "84fd200583460a3adb7f68b8dd6a740359a775ff";
+
+        /// <summary>
+        /// 받아쓰기 탭 "이 PC" 엔진: 한국어 스트리밍 Zipformer 트랜스듀서(KsponSpeech 학습, Apache-2.0, 약 142MB).
+        /// 말하는 중에 글이 나오는 진짜 스트리밍 모델이다. 인코더·조이너는 int8, 디코더는 작아서 원본(int8은 정확도가 떨어지기 쉬움).
+        /// 순서: 인코더, 디코더, 조이너, 토큰.
+        /// </summary>
+        public static readonly ModelFile[] KoreanStreaming =
+        {
+            new ModelFile("ko-streaming-encoder.int8.onnx", KoreanStreamingRepo, KoreanStreamingRevision, "encoder-epoch-99-avg-1.int8.onnx",
+                126968852, "8d0b1aa24fbedd4e3948564ab7facd151b8ce9b0c48fc987c541de2de3af5697"),
+            new ModelFile("ko-streaming-decoder.onnx", KoreanStreamingRepo, KoreanStreamingRevision, "decoder-epoch-99-avg-1.onnx",
+                11309084, "b29cfb4575141e50a30a22b2c4579934f3d4f45b83c9c8c08c3aef5a3fa7abfc"),
+            new ModelFile("ko-streaming-joiner.int8.onnx", KoreanStreamingRepo, KoreanStreamingRevision, "joiner-epoch-99-avg-1.int8.onnx",
+                2581421, "128b80a66a1f718488af8560f9d15895109b99ff3e573f0a0130e03774ef1ced"),
+            new ModelFile("ko-streaming-tokens.txt", KoreanStreamingRepo, KoreanStreamingRevision, "tokens.txt",
+                60246, "016bdf0965029263b7ad01b742366ee542ef0bef38261510e8176ff6f2e9e668")
+        };
+
+        /// <summary>
+        /// 자막 만들기에서도 한국어 스트리밍 모델을 쓸 수 있게(받아쓰기 탭과 같은 파일). 작업 프로세스가 줄마다 스트림 하나로 끝까지 넣고 결과를 읽는다.
+        /// 한국어 전용이고 문장부호를 붙인다. 필드 초기화 순서 때문에 <see cref="KoreanStreaming"/> 뒤에 둔다.
+        /// </summary>
+        public static readonly AsrModel KoreanStreamingAsr = new AsrModel
+        {
+            Key = "ko-streaming",
+            DisplayName = "한국어 스트리밍 Zipformer (한국어 전용, 142MB)",
+            Kind = "zipformer-ko",
+            Models = new[] { KoreanStreaming[0], KoreanStreaming[1], KoreanStreaming[2] },
+            Tokens = KoreanStreaming[3]
+        };
+
         /// <summary>
         /// 기본은 Whisper small(허용적 라이선스). SenseVoice는 시험에서 더 빠르고 정확했지만 모델 라이선스가
         /// FunASR 자체 약관(MODEL_LICENSE)이라 쓰기 전에 사용 조건을 확인해야 한다(docs/design.md).
         /// </summary>
-        public static readonly AsrModel[] AsrModels = { WhisperSmall, SenseVoice };
+        public static readonly AsrModel[] AsrModels = { WhisperSmall, SenseVoice, KoreanStreamingAsr };
 
         public const string ApiKeyName = "api";
 

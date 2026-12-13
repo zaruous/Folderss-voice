@@ -36,6 +36,11 @@ namespace FolderssVoice.UiTests.Headless
                 Assembly = Context.LoadFromAssemblyPath(assemblyPath);
                 var type = Assembly.GetType(manifest.RootElement.GetProperty("type").GetString(), true);
                 Manager = new TestPluginManager(Id, PluginDirectory, Path.Combine(Root, "plugin-data"));
+                if (HeadlessEnvironment.Debugging)
+                {
+                    ShareFolderssModels(Id, Path.Combine(Root, "plugin-data"));
+                    Environment.SetEnvironmentVariable("FOLDERSS_VOICE_TRACE", "1");    // 실시간 자막 추적 로그: plugin-data\logs\live-trace-*.log
+                }
                 Plugin = ui.Run(() =>
                 {
                     var plugin = (IFolderssPlugin)Activator.CreateInstance(type);
@@ -45,6 +50,28 @@ namespace FolderssVoice.UiTests.Headless
             }
             ShotFolder = Path.Combine(Root, "shots");
             Directory.CreateDirectory(ShotFolder);
+        }
+
+        /// <summary>
+        /// 화면을 띄워 직접 써 볼 때(디버거·FOLDERSS_UI_INTERACTIVE=1)만: Folderss 본체의 이 플러그인 모델 폴더
+        /// (%LOCALAPPDATA%\Folderss\plugin-data\&lt;id&gt;\models)가 있으면 실행 폴더의 models를 그곳으로 잇는다(디렉터리 연결, 관리자 권한 불필요).
+        /// 실행마다 수백 MB 모델을 다시 받지 않게. 숨은 데스크톱 자동 시험은 늘 빈 폴더로 시작한다(모델 유무 시험이 있으므로).
+        /// </summary>
+        private static void ShareFolderssModels(string id, string dataDirectory)
+        {
+            string source = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Folderss", "plugin-data", id, "models");
+            string link = Path.Combine(dataDirectory, "models");
+            if (!Directory.Exists(source) || Directory.Exists(link))
+                return;
+            Directory.CreateDirectory(dataDirectory);
+            var start = new System.Diagnostics.ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true };
+            start.ArgumentList.Add("/c");
+            start.ArgumentList.Add("mklink");
+            start.ArgumentList.Add("/J");
+            start.ArgumentList.Add(link);
+            start.ArgumentList.Add(source);
+            using (var p = System.Diagnostics.Process.Start(start))
+                p.WaitForExit(10000);
         }
 
         public static PluginUnderTest Load(UiThread ui)

@@ -47,8 +47,14 @@ namespace FolderssVoice.UiTests.Headless
             }
         }
 
-        /// <summary>디버거로 실행 중(보이는 화면에 창을 띄우고, 디버깅용 시험은 창을 닫을 때까지 기다린다).</summary>
-        public static bool Debugging { get { return Debugger.IsAttached; } }
+        /// <summary>
+        /// 디버거로 실행 중이거나 FOLDERSS_UI_INTERACTIVE=1(보이는 화면에 창을 띄우고, 디버깅용 시험은 창을 닫을 때까지 기다린다).
+        /// 디버거 없이 호스트로 직접 써 볼 때: $env:FOLDERSS_UI_INTERACTIVE=1; dotnet test tests/FolderssVoice.UiTests --filter OpenView
+        /// </summary>
+        public static bool Debugging
+        {
+            get { return Debugger.IsAttached || Environment.GetEnvironmentVariable("FOLDERSS_UI_INTERACTIVE") == "1"; }
+        }
 
         /// <summary>시험할 플러그인 zip(FOLDERSS_UI_PLUGIN_ZIP, 없으면 시험 프로젝트와 같은 구성으로 빌드한 플러그인의 zip).</summary>
         public static string PluginZip

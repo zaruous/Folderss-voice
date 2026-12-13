@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "engine": "sensevoice + pyannote-segmentation-3.0",
+  "speakers": [
+    {
+      "id": "S1",
+      "name": "화자 1"
+    },
+    {
+      "id": "S2",
+      "name": "화자 2"
+    }
+  ],
+  "lines": [
+    {
+      "start": 1.03,
+      "end": 3.07,
+      "speaker": "S1",
+      "text": "혹시 어제 보낸 매일 보 셨 어요."
+    },
+    {
+      "start": 3.71,
+      "end": 4.65,
+      "speaker": "S2",
+      "text": "아직 못 봤 어요."
+    },
+    {
+      "start": 6.24,
+      "end": 7.25,
+      "speaker": "S2",
+      "text": "무슨 내 용이 었 죠?"
+    },
+    {
+      "start": 7.91,
+      "end": 11.02,
+      "speaker": "S1",
+      "text": "다음달 일 정이 조금 바뀌 어서 공유 드렸 어요."
+    },
+    {
+      "start": 11.67,
+      "end": 14.16,
+      "speaker": "S2",
+      "text": "아, 그럼 출장도 미뤄지는 건가요?"
+    },
+    {
+      "start": 14.81,
+      "end": 17.6,
+      "speaker": "S1",
+      "text": "네, 둘째 주로 옮 기면 될 것 같 아요."
+    },
+    {
+      "start": 18.24,
+      "end": 19.08,
+      "speaker": "S2",
+      "text": "알 겠 겠습니다."
+    },
+    {
+      "start": 20.52,
+      "end": 22.12,
+      "speaker": "S2",
+      "text": "팀원 들 한테 도 전달 할게요."
+    },
+    {
+      "start": 22.78,
+      "end": 23.49,
+      "speaker": "S1",
+      "text": "고마워요."
+    },
+    {
+      "start": 24.43,
+      "end": 26.41,
+      "speaker": "S1",
+      "text": "그럼 목요일에 에 다시 이야기 해요."
+    }
+  ]
+}

@@ -1,7 +1,11 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -96,6 +100,11 @@ namespace FolderssVoice
         private CheckBox _allowed;
         private ComboBox _context;
         private CheckBox _windowsDictation;
+        private ComboBox _liveEngine, _liveRefine;
+        private TextBlock _modelState, _testResult;
+        private Button _download, _test;
+        private CancellationTokenSource _downloading, _testing;
+        private static HttpClient _modelHttp;
 
         public ApiSettingsPage(IPluginManager manager) { _m = manager; }
 
@@ -106,7 +115,9 @@ namespace FolderssVoice
             var s = ApiSettings.Load(_m);
             var panel = new StackPanel { Margin = new Thickness(16), MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left };
             // 설정 창은 탭 내용에 글자색을 물려주지 않는다 — 모든 글과 테마 스타일이 없는 컨트롤(PasswordBox·CheckBox)에 테마 색을 직접 연결한다
-            var title = new TextBlock { Text = "외부 인식 서버 (OpenAI 호환)", FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 0, 0, 6) };
+            BuildLiveCaption(panel);
+            panel.Unloaded += (o, e) => { _downloading?.Cancel(); _testing?.Cancel(); };
+            var title = new TextBlock { Text = "외부 인식 서버 (OpenAI 호환)", FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 20, 0, 6) };
             title.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
             panel.Children.Add(title);
             panel.Children.Add(Note("자막을 만들 때 받아쓰기를 이 PC의 모델 대신 서버에 맡깁니다. 화자 나누기는 이 PC에서 하고, 줄마다 잘라낸 소리만 서버로 보냅니다.\n"
@@ -144,19 +155,173 @@ namespace FolderssVoice
                 + "대본처럼 이어지는 말에서는 나아질 수 있지만, 주제가 바뀌거나 앞 글이 틀렸으면 그쪽으로 끌려가 오히려 나빠질 수 있습니다. "
                 + "실시간 자막을 다시 켤 때부터 적용됩니다."));
 
-            var dictTitle = new TextBlock { Text = "받아쓰기 — Windows 음성 인식", FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 20, 0, 6) };
+            var dictTitle = new TextBlock { Text = "실시간 자막 — Windows 음성 인식", FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 20, 0, 6) };
             dictTitle.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
             panel.Children.Add(dictTitle);
-            var dictText = new TextBlock { Text = "Windows 온라인 음성 인식으로 받아쓰기를 허용합니다", TextWrapping = TextWrapping.Wrap };
+            var dictText = new TextBlock { Text = "Windows 온라인 음성 인식으로 실시간 자막을 허용합니다", TextWrapping = TextWrapping.Wrap };
             dictText.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
-            _windowsDictation = new CheckBox { IsChecked = _m.GetSetting(DictationView.KeyWindowsAllowed) == "true", Margin = new Thickness(0, 4, 0, 4), Content = dictText };
+            _windowsDictation = new CheckBox { IsChecked = _m.GetSetting(LiveCaptionPanel.KeyWindowsAllowed) == "true", Margin = new Thickness(0, 4, 0, 4), Content = dictText };
             _windowsDictation.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
             AutomationProperties.SetAutomationId(_windowsDictation, "WindowsDictationAllowed");
             panel.Children.Add(_windowsDictation);
-            panel.Children.Add(Note("받아쓰기 탭의 'Windows 음성 인식' 엔진은 Windows가 마이크 소리를 Microsoft 온라인 음성 인식으로 보내 처리합니다(Win+H와 같은 방식). "
-                + "Windows 설정 > 개인 정보 > 음성의 '온라인 음성 인식'도 켜져 있어야 하고, Windows 설정 > 시간 및 언어 > 음성에 받아쓸 언어가 설치되어 있어야 합니다. "
-                + "허용해도 받아쓰기 탭에서 [시작]을 누를 때만 듣습니다."));
+            panel.Children.Add(Note("음성 관리자 실시간 자막의 'Windows 음성 인식' 엔진은 Windows가 마이크 소리를 Microsoft 온라인 음성 인식으로 보내 처리합니다. "
+                + "Windows 설정 > 개인 정보 > 음성의 '온라인 음성 인식'도 켜져 있어야 하고, Windows 설정 > 시간 및 언어 > 음성에 받아쓸 언어가 설치되어 있어야 합니다"
+                + "(Windows 음성 인식 팩에는 한국어가 없습니다 — 한국어는 '이 PC' 엔진을 쓰세요). "
+                + "허용해도 실시간 자막을 그 엔진으로 켠 동안만 듣습니다."));
             return panel;
+        }
+
+        // ───────────────────────── 실시간 자막 ─────────────────────────
+
+        private sealed class Choice
+        {
+            public string Key, Label;
+            public override string ToString() { return Label; }
+        }
+
+        private void BuildLiveCaption(Panel panel)
+        {
+            var title = new TextBlock { Text = "실시간 자막", FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 0, 0, 6) };
+            title.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
+            panel.Children.Add(title);
+            panel.Children.Add(Note("음성 관리자 화면에는 '실시간 자막' 스위치만 있습니다. 받아쓰는 엔진과 보정은 여기서 고릅니다(저장하면 켜져 있는 자막도 새 설정으로 다시 시작)."));
+
+            panel.Children.Add(Label("엔진"));
+            _liveEngine = Combo("LiveCaptionEngine", 260);
+            foreach (var key in new[] { LiveCaptionSettings.EngineLocal, LiveCaptionSettings.EngineServer, LiveCaptionSettings.EngineWindows })
+                _liveEngine.Items.Add(new Choice { Key = key, Label = LiveCaptionSettings.EngineLabel(_m, key) });
+            _liveEngine.SelectedItem = _liveEngine.Items.Cast<Choice>().First(c => c.Key == LiveCaptionSettings.Engine(_m));
+            panel.Children.Add(_liveEngine);
+            panel.Children.Add(Note("이 PC: 소리를 밖으로 보내지 않습니다(한국어, sherpa-onnx). 서버·Windows는 아래에서 전송을 허용해야 켤 수 있습니다."));
+
+            panel.Children.Add(Label("보정 (이 PC 엔진)"));
+            _liveRefine = Combo("LiveCaptionRefine", 260);
+            foreach (var key in new[] { LiveCaptionSettings.RefineNone }.Concat(LiveCaptionSettings.RefineModels.Select(x => x.Key)))
+                _liveRefine.Items.Add(new Choice { Key = key, Label = LiveCaptionSettings.RefineLabel(key) });
+            _liveRefine.SelectedItem = _liveRefine.Items.Cast<Choice>().First(c => c.Key == LiveCaptionSettings.RefineKey(_m));
+            panel.Children.Add(_liveRefine);
+            panel.Children.Add(Note("말이 끝나면 그 소리를 이 모델로 다시 받아써 약 1초 뒤 글을 바꿉니다(시험에서 글자 오류 18% → 10%). 메모리·CPU를 더 씁니다."));
+
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+            _download = new Button { Content = "모델 받기", Padding = new Thickness(10, 2, 10, 2) };
+            AutomationProperties.SetAutomationId(_download, "LiveCaptionDownloadModel");
+            _download.Click += (o, e) => { if (_downloading == null) DownloadModels(); else _downloading.Cancel(); };
+            _test = new Button { Content = "테스트", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(6, 0, 0, 0),
+                ToolTip = "고른 엔진이 동작하는지 확인합니다(마이크는 쓰지 않음). 이 PC: 모델을 올려 봄 / 서버: 무음 1초를 보내 응답 확인 / Windows: 설치된 언어 확인" };
+            AutomationProperties.SetAutomationId(_test, "LiveCaptionTest");
+            _test.Click += (o, e) => { if (_testing == null) RunTest(); else _testing.Cancel(); };
+            row.Children.Add(_download);
+            row.Children.Add(_test);
+            panel.Children.Add(row);
+            _modelState = Note("");
+            AutomationProperties.SetAutomationId(_modelState, "LiveCaptionModelState");
+            _modelState.Margin = new Thickness(0, 4, 0, 0);
+            panel.Children.Add(_modelState);
+            _testResult = Note("");
+            _testResult.FontSize = 12;
+            AutomationProperties.SetAutomationId(_testResult, "LiveCaptionTestResult");
+            _testResult.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
+            panel.Children.Add(_testResult);
+
+            _liveEngine.SelectionChanged += (o, e) => { _testResult.Text = ""; UpdateModelState(); };
+            _liveRefine.SelectionChanged += (o, e) => { _testResult.Text = ""; UpdateModelState(); };
+            UpdateModelState();
+        }
+
+        private ComboBox Combo(string id, double width)
+        {
+            var c = new ComboBox { Width = width, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 2) };
+            AutomationProperties.SetAutomationId(c, id);
+            c.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
+            return c;
+        }
+
+        private string SelectedEngine { get { return (_liveEngine.SelectedItem as Choice)?.Key ?? LiveCaptionSettings.EngineLocal; } }
+        private string SelectedRefine { get { return (_liveRefine.SelectedItem as Choice)?.Key ?? LiveCaptionSettings.RefineNone; } }
+
+        private void UpdateModelState()
+        {
+            bool local = SelectedEngine == LiveCaptionSettings.EngineLocal;
+            _liveRefine.IsEnabled = local && _downloading == null;
+            if (_downloading != null)
+                return;     // 진행률은 DownloadModels가 쓴다
+            var missing = LiveCaptionSettings.MissingFor(LiveCaptionSettings.ModelFolder(_m), SelectedEngine, SelectedRefine);
+            _download.Visibility = missing.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _modelState.Text = !local ? ""
+                : missing.Count == 0 ? "모델: 준비됨"
+                : "모델: " + string.Join(", ", missing.Select(f => f.Name)) + " 없음 — [모델 받기]로 huggingface.co에서 받습니다(" + Math.Max(1, missing.Sum(f => f.Size) / 1048576) + "MB, 소리는 보내지 않음).";
+        }
+
+        private async void DownloadModels()
+        {
+            string folder = LiveCaptionSettings.ModelFolder(_m);
+            var missing = LiveCaptionSettings.MissingFor(folder, SelectedEngine, SelectedRefine);
+            if (missing.Count == 0)
+            {
+                UpdateModelState();
+                return;
+            }
+            var cts = _downloading = new CancellationTokenSource();
+            _download.Content = "받기 취소";
+            _liveEngine.IsEnabled = _liveRefine.IsEnabled = _test.IsEnabled = false;
+            _modelState.Text = "모델 받는 중…";
+            try
+            {
+                if (_modelHttp == null)
+                    _modelHttp = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+                var watch = Stopwatch.StartNew();
+                long last = -1000;
+                await ModelCatalog.DownloadAsync(_modelHttp, folder, missing, (done, total, name) =>
+                {
+                    if (watch.ElapsedMilliseconds - last < 300)
+                        return;
+                    last = watch.ElapsedMilliseconds;
+                    _modelState.Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (_downloading == cts)
+                            _modelState.Text = "모델 받는 중 " + done / 1048576 + " / " + total / 1048576 + "MB";
+                    }));
+                }, cts.Token);
+                _testResult.Text = "모델을 받았습니다.";
+            }
+            catch (OperationCanceledException)
+            {
+                _testResult.Text = "모델 받기를 취소했습니다.";
+            }
+            catch (Exception ex)
+            {
+                _testResult.Text = "모델을 받지 못했습니다: " + ex.Message;
+            }
+            finally
+            {
+                _downloading = null;
+                _download.Content = "모델 받기";
+                _liveEngine.IsEnabled = _test.IsEnabled = true;
+                UpdateModelState();
+            }
+        }
+
+        private async void RunTest()
+        {
+            var cts = _testing = new CancellationTokenSource();
+            _test.Content = "테스트 취소";
+            _download.IsEnabled = false;
+            _testResult.Text = "테스트 중…";
+            var api = new ApiSettings { Name = _name.Text, Url = _url.Text, Model = _model.Text, ApiKey = _key.Password, Allowed = _allowed.IsChecked == true };
+            try
+            {
+                _testResult.Text = await LiveCaptionSettings.TestAsync(_m, SelectedEngine, SelectedRefine, api, cts.Token);
+            }
+            catch (Exception ex)
+            {
+                _testResult.Text = "실패: " + ex.Message;
+            }
+            finally
+            {
+                _testing = null;
+                _test.Content = "테스트";
+                _download.IsEnabled = true;
+            }
         }
 
         public void Save()
@@ -172,7 +337,9 @@ namespace FolderssVoice
                 throw new InvalidOperationException("녹음기 외부 인식 서버: 전송을 허용하려면 서버 주소를 입력하세요.");
             s.Save(_m);
             _m.SetSetting(LiveCaptionPanel.KeyContextCaptions, Math.Max(0, _context.SelectedIndex).ToString(CultureInfo.InvariantCulture));
-            _m.SetSetting(DictationView.KeyWindowsAllowed, _windowsDictation.IsChecked == true ? "true" : "false");
+            _m.SetSetting(LiveCaptionPanel.KeyWindowsAllowed, _windowsDictation.IsChecked == true ? "true" : "false");
+            _m.SetSetting(LiveCaptionPanel.KeyEngine, SelectedEngine);
+            _m.SetSetting(LiveCaptionPanel.KeyRefine, SelectedRefine);
         }
 
         private static TextBox Field(Panel host, string label, string value, string id, string hint)

@@ -42,7 +42,11 @@ namespace FolderssVoice.UiTests
                 await ui.WaitUntil(() => window.IsLoaded, Wait, "플러그인 창 표시");
                 _out.WriteLine("캡처: " + ui.Run(() => Ui.Snap(window, plugin.ShotFolder, "open-view")));
                 if (HeadlessEnvironment.Debugging)
+                {
+                    var settings = ui.Run(() => DebugSettingsWindow(plugin, window));    // Folderss 설정 창 대신: 녹음기 설정 탭 + [저장]
                     await ui.WaitUntil(() => !Ui.Windows().Contains(window), TimeSpan.FromHours(8), "디버깅 창 닫힘");
+                    ui.Run(() => Ui.Close(settings));
+                }
                 Assert.Empty(ui.TakeErrors());
             }
             finally
@@ -204,7 +208,54 @@ namespace FolderssVoice.UiTests
         }
 
         /// <summary>
-        /// 실시간 자막 스위치: 외부 인식 서버가 없거나 전송을 허용하지 않으면 비활성(이유는 툴팁), 저장해 둔 "켜짐"도 지운다.
+        /// 직접 써 볼 때(화면 모드): 녹음기 설정 탭을 녹음기 창 옆에 띄운다. [저장]은 Folderss 설정 창의 저장처럼 IPluginSettingsPage.Save를 부르고,
+        /// 녹음기 화면은 약 2초 안에 새 설정을 읽는다. 저장한 뒤 다시 열면 저장한 값으로 시작한다(Folderss처럼 매번 새 화면).
+        /// </summary>
+        private static Window DebugSettingsWindow(PluginUnderTest plugin, Window owner)
+        {
+            var page = plugin.Manager.SettingsPages[0];
+            var w = new Window { Width = 620, Height = Math.Max(600, owner.ActualHeight), Title = "녹음기 설정 (시험 호스트)", ShowActivated = false,
+                Left = owner.Left + owner.ActualWidth + 8, Top = owner.Top, WindowStartupLocation = WindowStartupLocation.Manual };
+            w.SetResourceReference(Control.BackgroundProperty, "PanelBackground");
+            var root = new DockPanel();
+            var bar = new DockPanel { Margin = new Thickness(16, 8, 16, 12) };
+            var save = new Button { Content = "저장", Padding = new Thickness(16, 3, 16, 3) };
+            var result = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), TextWrapping = TextWrapping.Wrap };
+            result.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryText");
+            save.Click += (o, e) =>
+            {
+                try
+                {
+                    page.Save();
+                    result.Text = "저장함 " + DateTime.Now.ToString("HH:mm:ss");
+                }
+                catch (Exception ex)
+                {
+                    result.Text = "저장 실패: " + ex.Message;
+                }
+            };
+            DockPanel.SetDock(save, Dock.Left);
+            bar.Children.Add(save);
+            bar.Children.Add(result);
+            DockPanel.SetDock(bar, Dock.Bottom);
+            root.Children.Add(bar);
+            root.Children.Add(new ScrollViewer { Content = page.CreateView(), VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            w.Content = root;
+            w.Show();
+            return w;
+        }
+
+        /// <summary>녹음기 설정 탭을 시험 창에 띄운다(Folderss 설정 창 대신).</summary>
+        private static Window SettingsWindow(PluginUnderTest plugin)
+        {
+            var w = new Window { Width = 640, Height = 720, Content = new ScrollViewer { Content = plugin.Manager.SettingsPages[0].CreateView() }, Title = "녹음기 설정 시험", ShowActivated = false };
+            w.SetResourceReference(Control.BackgroundProperty, "PanelBackground");
+            w.Show();
+            return w;
+        }
+
+        /// <summary>
+        /// 실시간 자막 스위치(서버 엔진): 외부 인식 서버가 없거나 전송을 허용하지 않으면 비활성(이유는 툴팁), 저장해 둔 "켜짐"도 지운다.
         /// 서버를 넣고 허용하면 켤 수 있지만 저절로 켜지지는 않는다. 모니터링을 꺼 두어 실제로는 아무것도 보내지 않는다.
         /// </summary>
         [UiFact]
@@ -214,6 +265,7 @@ namespace FolderssVoice.UiTests
             var plugin = PluginUnderTest.Load(ui);
             var m = plugin.Manager;
             m.SetSetting("monitor", "false");
+            m.SetSetting("liveCaption.engine", "server");
             Window window = null;
             try
             {
@@ -228,7 +280,7 @@ namespace FolderssVoice.UiTests
                     Assert.False(toggle.IsEnabled);
                     Assert.NotEqual(true, toggle.IsChecked);
                     Assert.Contains("서버", toggle.ToolTip as string);
-                    Assert.NotNull(Ui.ById<ListBox>(window, "LiveCaptionList"));
+                    Assert.NotNull(Ui.ById<ScrollViewer>(window, "LiveCaptionList"));
                     Assert.False(Ui.ById<Button>(window, "LiveCaptionCopy").IsEnabled);
                 });
                 Assert.Equal("false", m.GetSetting("liveCaption"));
@@ -270,17 +322,107 @@ namespace FolderssVoice.UiTests
             {
                 ui.Run(() => Ui.Close(window));
                 m.SetSetting("liveCaption", null);
+                m.SetSetting("liveCaption.engine", null);
                 m.SetSetting("api.url", null);
                 m.SetSetting("api.allowed", null);
             }
         }
 
         /// <summary>
-        /// 화면 틀: 음성 관리자로 열리고, 받아쓰기로 바꾸면 음성 관리자는 접힌다. 엔진을 하나도 허용하지 않았으면 [시작]이 꺼져 있다.
-        /// (Windows 음성 인식 작업 프로세스는 실행하지 않는다 — 허용하지 않았으므로 언어 확인도 하지 않음)
+        /// 실시간 자막 기본 엔진은 이 PC(허용 불필요). 화면에는 스위치만 있고 엔진·보정·[모델 받기]·[테스트]는 설정 탭에 있다.
+        /// 모델이 없으면 스위치가 꺼진 채(툴팁에 설정 안내) 설정 탭에 [모델 받기]가 보이고(누르지는 않음 — 실제로 내려받음),
+        /// 저장해 둔 "켜짐"은 지우지 않는다(허용 문제가 아니므로). 모델 파일이 생기면 스위치를 켤 수 있다.
+        /// 모델은 크기만 맞춘 빈 파일로 흉내 낸다(시작 전 확인은 크기만 봄). 모니터링을 꺼 두어 작업 프로세스는 띄우지 않는다.
         /// </summary>
         [UiFact]
-        public async Task Shell_SwitchesToDictation_StartDisabledWithoutPermission()
+        public async Task LiveCaption_LocalEngine_NeedsModel_ThenEnabled()
+        {
+            var ui = UiThread.Instance;
+            var plugin = PluginUnderTest.Load(ui);
+            var m = plugin.Manager;
+            m.SetSetting("monitor", "false");
+            m.SetSetting("liveCaption.engine", null);
+            m.SetSetting("liveCaption", "true");
+            m.SetSetting("api.url", null);
+            m.SetSetting("api.allowed", null);
+            m.SetSetting("dictation.windowsAllowed", null);
+            string models = Path.Combine(m.DataDirectory, "models");
+            Window window = null;
+            try
+            {
+                window = ui.Run(() => plugin.OpenView());
+                var toggle = await ui.WaitFor(() => Ui.ById<CheckBox>(window, "LiveCaptionToggle"), Wait, "실시간 자막 스위치");
+                ui.Run(() =>
+                {
+                    Assert.Null(Ui.ById<ComboBox>(window, "LiveCaptionEngine"));             // 화면에는 스위치만
+                    Assert.Null(Ui.ById<Button>(window, "LiveCaptionDownloadModel"));
+                    Assert.False(toggle.IsEnabled);
+                    Assert.Contains("설정", toggle.ToolTip as string);
+                    Assert.Contains("모델", toggle.ToolTip as string);
+                });
+                Assert.Equal("true", m.GetSetting("liveCaption"));
+                ui.Run(() => Ui.Close(window));
+
+                window = ui.Run(() => SettingsWindow(plugin));
+                await ui.WaitUntil(() => window.IsLoaded, Wait, "설정 탭 표시");
+                ui.Run(() =>
+                {
+                    var engine = Ui.ById<ComboBox>(window, "LiveCaptionEngine");
+                    Assert.StartsWith("이 PC", engine.SelectedItem.ToString());
+                    Assert.Contains("Whisper", Ui.ById<ComboBox>(window, "LiveCaptionRefine").SelectedItem.ToString());   // 기본 보정
+                    Assert.True(Ui.ById<Button>(window, "LiveCaptionDownloadModel").IsVisible);
+                    Assert.True(Ui.ById<Button>(window, "LiveCaptionTest").IsVisible);
+                    Assert.Contains("ko-streaming", Ui.ById<TextBlock>(window, "LiveCaptionModelState").Text);
+                });
+                ui.Run(() => Ui.Close(window));
+
+                Directory.CreateDirectory(models);
+                foreach (var name in new[] { ("ko-streaming-encoder.int8.onnx", 126968852L), ("ko-streaming-decoder.onnx", 11309084L), ("ko-streaming-joiner.int8.onnx", 2581421L), ("ko-streaming-tokens.txt", 60246L) })
+                    using (var f = File.Create(Path.Combine(models, name.Item1)))
+                        f.SetLength(name.Item2);
+                window = ui.Run(() => plugin.OpenView());
+                toggle = await ui.WaitFor(() => Ui.ById<CheckBox>(window, "LiveCaptionToggle"), Wait, "스위치");
+                ui.Run(() =>
+                {
+                    Assert.True(toggle.IsEnabled);
+                    Assert.True(toggle.IsChecked == true);          // 저장해 둔 켜짐이 살아난다
+                    Assert.Contains("멈춤", Ui.ById<TextBlock>(window, "LiveCaptionState").Text);     // 모니터링이 꺼져 있어 듣지 않는다
+                    Assert.DoesNotContain("+ 보정", toggle.ToolTip as string);                          // Whisper 모델이 없어 보정 없이 받아씀
+                });
+                _out.WriteLine("캡처: " + ui.Run(() => Ui.Snap(window, plugin.ShotFolder, "live-caption-local")));
+                ui.Run(() => Ui.Close(window));
+
+                // 설정 탭: 스트리밍 모델은 있고 보정(Whisper) 모델만 없음 → [모델 받기]가 Whisper 파일을 안내. 보정 없음을 고르면 준비됨
+                window = ui.Run(() => SettingsWindow(plugin));
+                await ui.WaitUntil(() => window.IsLoaded, Wait, "설정 탭 표시");
+                ui.Run(() =>
+                {
+                    var state = Ui.ById<TextBlock>(window, "LiveCaptionModelState");
+                    Assert.Contains("whisper-small", state.Text);
+                    Assert.DoesNotContain("ko-streaming", state.Text);
+                    var refine = Ui.ById<ComboBox>(window, "LiveCaptionRefine");
+                    refine.SelectedIndex = 0;       // 보정 없음
+                    Assert.Contains("준비됨", state.Text);
+                    Assert.False(Ui.ById<Button>(window, "LiveCaptionDownloadModel").IsVisible);
+                });
+                Assert.Empty(ui.TakeErrors());
+            }
+            finally
+            {
+                ui.Run(() => Ui.Close(window));
+                m.SetSetting("liveCaption", null);
+                if (Directory.Exists(models))
+                    foreach (var f in Directory.GetFiles(models, "ko-streaming-*"))
+                        File.Delete(f);
+            }
+        }
+
+        /// <summary>
+        /// 화면 틀: 음성 관리자로 열리고, 받아쓰기로 바꾸면 음성 관리자는 접힌다. 받아쓰기 탭은 Win+H 버튼과 글 칸뿐이다
+        /// (플러그인 받아쓰기 엔진은 음성 관리자 실시간 자막으로 옮김).
+        /// </summary>
+        [UiFact]
+        public async Task Shell_SwitchesToDictation_WinHOnly()
         {
             var ui = UiThread.Instance;
             var plugin = PluginUnderTest.Load(ui);
@@ -299,13 +441,14 @@ namespace FolderssVoice.UiTests
                     Assert.True(Ui.ById<Button>(window, "RecordButton").IsVisible);
                     Ui.ClickToggle(dictTab);
                 });
-                var start = await ui.WaitFor(() => Ui.ById<Button>(window, "DictationStart"), Wait, "받아쓰기 시작 버튼");
-                await ui.WaitUntil(() => start.IsVisible, Wait, "받아쓰기 화면 표시");
+                var voice = await ui.WaitFor(() => Ui.ById<Button>(window, "DictationVoiceTyping"), Wait, "Win+H 버튼");
+                await ui.WaitUntil(() => voice.IsVisible, Wait, "받아쓰기 화면 표시");
                 ui.Run(() =>
                 {
                     Assert.False(Ui.ById<Button>(window, "RecordButton").IsVisible);
-                    Assert.False(start.IsEnabled);
-                    Assert.Contains("허용", Ui.ById<TextBlock>(window, "DictationStatus").Text);
+                    Assert.Null(Ui.ById<Button>(window, "DictationStart"));
+                    Assert.Null(Ui.ById<ComboBox>(window, "DictationEngine"));
+                    Assert.Contains("실시간 자막", Ui.ById<TextBlock>(window, "DictationStatus").Text);
                     Assert.True(Ui.ById<TextBox>(window, "DictationText").AcceptsReturn);
                     // Win+H는 Windows 기능을 켜기만 하므로 플러그인 허용 설정과 무관하게 쓸 수 있다(누르지는 않음 — 실제 키가 나감)
                     Assert.True(Ui.ById<Button>(window, "DictationVoiceTyping").IsEnabled);

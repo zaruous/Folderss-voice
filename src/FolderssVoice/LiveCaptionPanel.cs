@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -13,24 +14,36 @@ using System.Windows.Documents;
 using System.Windows.Media;
 using Folderss.Plugins;
 using FolderssVoice.Core;
+using FolderssVoice.Platform;
 
 namespace FolderssVoice
 {
     /// <summary>
-    /// 실시간 자막(비동기, 말 단위, 화자 구분 없음). 외부 인식 서버로만 받아쓴다.
-    /// - 켤 수 있는 조건: 설정 > 녹음기에서 서버 주소를 넣고 전송을 허용했을 때. 아니면 스위치가 꺼진 채 비활성.
-    /// - 보내는 때: 스위치가 켜져 있고 모니터링이 실제로 마이크를 듣는 동안(화면이 보이고 모니터링 체크)뿐. 모니터링 체크만으로는 보내지 않는다.
-    /// - 녹음 중에 시작한 말은 녹음 기준 시각으로 <c>녹음.wav.live.txt</c>에 남긴다(.voice.json은 건드리지 않음).
-    /// 캡처 스레드는 <see cref="Current"/>.Push만 부른다. 인식·HTTP는 <see cref="LiveCaptioner"/>의 백그라운드 작업에서.
+    /// 실시간 자막(화자 구분 없음). 화면에는 스위치만 있고, 엔진·보정·모델 받기·연결 테스트는 설정 > 녹음기(<see cref="LiveCaptionSettings"/>)에 있다:
+    /// - 이 PC(sherpa-onnx 한국어 스트리밍, 기본): 소리를 PC 밖으로 보내지 않아 허용이 필요 없다. 모델이 있어야 켤 수 있다. 보정(Whisper 등)을 고를 수 있다.
+    ///   말하는 중 글이 끝에 먼저 보인다.
+    /// - 서버(OpenAI 호환): 설정 > 녹음기에서 주소를 넣고 전송을 허용했을 때만. 말 구간마다 보낸다.
+    /// - Windows 음성 인식: 설정 > 녹음기에서 허용했을 때만(Microsoft 온라인 음성 인식). 이 PC에 설치된 언어로만 된다(한국어 팩은 없음).
+    /// 듣는 때: 스위치가 켜져 있고 모니터링이 실제로 마이크를 듣는 동안(화면이 보이고 모니터링 체크)뿐. 허용이 풀리면 끄고 저장값도 끈다.
+    /// 녹음 중에 시작한 말은 녹음 기준 시각으로 <c>녹음.wav.live.txt</c>에 남긴다(.voice.json은 건드리지 않음).
+    /// 캡처 스레드는 <see cref="Current"/>.Push만 부른다.
     /// </summary>
     internal sealed class LiveCaptionPanel : Border
     {
         public const string KeyLiveCaption = "liveCaption";
-        /// <summary>실시간 자막 문맥: 앞에서 받아쓴 글 몇 개를 다음 요청의 prompt로 넘길지("0"~"5", 없으면 0). 설정 > 녹음기 탭에서 고른다.</summary>
+        /// <summary>엔진: local(기본)·server·windows.</summary>
+        public const string KeyEngine = "liveCaption.engine";
+        /// <summary>이 PC 엔진 2단계 보정 모델: none · whisper-small(기본) · sensevoice.</summary>
+        public const string KeyRefine = "liveCaption.refine";
+        /// <summary>실시간 자막 문맥: 앞에서 받아쓴 글 몇 개를 다음 요청의 prompt로 넘길지("0"~"5", 없으면 0). 설정 > 녹음기 탭에서 고른다(서버 엔진).</summary>
         public const string KeyContextCaptions = "liveCaption.contextCaptions";
+        /// <summary>Windows 음성 인식 엔진 허용(설정 > 녹음기). 예전 받아쓰기 탭 설정 이름을 그대로 쓴다.</summary>
+        public const string KeyWindowsAllowed = "dictation.windowsAllowed";
+        /// <summary>Windows 음성 인식 엔진 언어(없으면 한국어 → Windows 음성 언어).</summary>
+        public const string KeyWindowsLanguage = "dictation.language";
         public const string LiveSuffix = LiveCaptionText.Suffix;
+        private const string EngineLocal = LiveCaptionSettings.EngineLocal, EngineServer = LiveCaptionSettings.EngineServer;
         private const int MaxLines = 300;
-        private static readonly FontFamily Mono = new FontFamily("Cascadia Mono, Consolas, Courier New");
         private static HttpClient _http;
 
         private readonly IPluginManager _m;
@@ -39,10 +52,15 @@ namespace FolderssVoice
         private readonly List<LiveCaption> _lines = new List<LiveCaption>();
 
         private CheckBox _toggle;
+        private readonly Dictionary<LiveCaption, Run> _runs = new Dictionary<LiveCaption, Run>();   // 2단계가 글을 바꿀 때 찾는다
         private TextBlock _state;
-        private ListBox _list;
+        private ScrollViewer _scroll;   // 세로로만 스크롤(가로 스크롤 없음)
+        private TextBlock _flow;        // 확정 글을 이어 쓰고, 맨 끝에 말하는 중 글(_partial)
+        private Run _partial;
+        private bool _follow = true;    // 맨 아래를 따라감 — 사용자가 위로 올리면 끄고, 맨 아래로 내리면 다시 켠다
         private Button _clear, _copy;
-        private LiveCaptioner _live;
+        private ILiveCaptionEngine _live;
+        private string _engine = EngineLocal, _reason, _runningWith;    // 설정의 엔진, 켤 수 없는 이유, 지금 돌고 있는 엔진+보정
         private int _rate;
         private string _problem;
         private bool _syncing;
@@ -51,12 +69,15 @@ namespace FolderssVoice
         {
             _m = manager;
             _status = status;
+            LiveTrace.Init(_m.DataDirectory);
             Build();
             RefreshAvailability();
         }
 
         /// <summary>지금 소리를 받는 실시간 자막(없으면 null). 캡처 스레드에서 읽는다.</summary>
-        public LiveCaptioner Current { get { return Volatile.Read(ref _live); } }
+        public ILiveCaptionEngine Current { get { return Volatile.Read(ref _live); } }
+
+        private string ModelFolder { get { return LiveCaptionSettings.ModelFolder(_m); } }
 
         private void Build()
         {
@@ -78,7 +99,7 @@ namespace FolderssVoice
 
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
             _clear = SmallButton("지우기", "LiveCaptionClear", "화면의 실시간 자막을 지웁니다(저장한 .live.txt는 그대로)");
-            _clear.Click += (s, e) => { _lines.Clear(); _list.Items.Clear(); UpdateButtons(); };
+            _clear.Click += (s, e) => { _lines.Clear(); ClearFlow(); UpdateButtons(); };
             _copy = SmallButton("복사", "LiveCaptionCopy", "실시간 자막 전체를 클립보드로 복사");
             _copy.Click += (s, e) => Copy();
             buttons.Children.Add(_clear);
@@ -93,12 +114,30 @@ namespace FolderssVoice
             DockPanel.SetDock(head, Dock.Top);
             root.Children.Add(head);
 
-            _list = new ListBox { Height = 110, BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Stretch };
-            AutomationProperties.SetAutomationId(_list, "LiveCaptionList");
-            ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
-            _list.SetResourceReference(BackgroundProperty, "PanelBackground");
-            _list.SetResourceReference(Control.ForegroundProperty, "PrimaryText");
-            root.Children.Add(_list);
+            // 이어 쓰기: 확정된 말을 줄바꿈 없이 한 문단으로 붙이고 창 너비에서 접는다. 말하는 중 글은 맨 끝에 기울임체로.
+            _flow = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 2, 4, 2), LineHeight = 20 };
+            AutomationProperties.SetAutomationId(_flow, "LiveCaptionText");
+            _flow.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
+            _partial = new Run { FontStyle = FontStyles.Italic };
+            _partial.SetResourceReference(TextElement.ForegroundProperty, "SecondaryText");
+            _flow.Inlines.Add(_partial);
+            _scroll = new ScrollViewer { Height = 110, Content = _flow,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            AutomationProperties.SetAutomationId(_scroll, "LiveCaptionList");
+            _scroll.ScrollChanged += (s, e) =>
+            {
+                if (e.ExtentHeightChange == 0 && e.ViewportHeightChange == 0)
+                {
+                    bool follow = _scroll.VerticalOffset >= _scroll.ScrollableHeight - 4;     // 사용자가 스크롤함
+                    if (follow != _follow)
+                        LiveTrace.Write("ui", "follow=" + follow + " offset=" + (int)_scroll.VerticalOffset + "/" + (int)_scroll.ScrollableHeight);
+                    _follow = follow;
+                }
+                else if (_follow)
+                    _scroll.ScrollToEnd();      // 글이 늘거나(새 말·보정으로 길어짐·말하는 중 글) 창 크기가 바뀜
+            };
+            _scroll.SetResourceReference(BackgroundProperty, "PanelBackground");
+            root.Children.Add(_scroll);
             Child = root;
             UpdateButtons();
         }
@@ -110,39 +149,65 @@ namespace FolderssVoice
             return b;
         }
 
-        // ───────────────────────── 켜기·끄기 ─────────────────────────
+        // ───────────────────────── 엔진·켜기·끄기 ─────────────────────────
 
         /// <summary>
-        /// 서버 설정을 다시 읽어 스위치를 켤 수 있는지 정한다. 허용이 풀렸으면 끄고 저장값도 끈다
-        /// (나중에 다시 허용해도 저절로 보내기 시작하지 않게).
+        /// 설정과 모델을 다시 읽어 스위치를 맞춘다(화면이 약 2초마다 부른다). 엔진의 허용이 풀렸으면 끄고 저장값도 끈다
+        /// (나중에 다시 허용해도 저절로 보내기 시작하지 않게). 설정에서 엔진·보정을 바꿨으면 켜져 있는 자막을 새 설정으로 다시 시작한다.
         /// </summary>
         public void RefreshAvailability()
         {
-            var api = ApiSettings.Load(_m);
-            string reason = api.Usable ? null
-                : string.IsNullOrWhiteSpace(api.Url) ? "설정 > 녹음기에서 외부 인식 서버 주소를 넣고 전송을 허용해야 켤 수 있습니다."
-                : api.Endpoint == null ? "설정 > 녹음기의 서버 주소가 올바르지 않습니다."
-                : "설정 > 녹음기에서 이 서버로의 전송 허용이 꺼져 있습니다.";
+            _engine = LiveCaptionSettings.Engine(_m);
+            _reason = LiveCaptionSettings.Reason(_m, _engine, out bool needsModel);
             _syncing = true;
             try
             {
-                _toggle.IsEnabled = reason == null;
-                _toggle.ToolTip = reason ?? "말 구간마다 마이크 소리를 " + api.DisplayName + "(" + ApiEndpoint.HostOf(api.Endpoint) + ")로 보내 받아쓴 글을 아래에 붙입니다. 화자는 구분하지 않습니다.";
-                if (reason != null && (_toggle.IsChecked == true || Setting() == "true"))
+                _toggle.IsEnabled = _reason == null;
+                _toggle.ToolTip = _reason ?? LiveCaptionSettings.EngineLabel(_m, _engine) + Refining() + " — " + Describe(_engine) + "\n엔진·보정은 설정 > 녹음기에서 바꿉니다.";
+                if (_reason != null && (_toggle.IsChecked == true || Setting(KeyLiveCaption) == "true"))
                 {
                     _toggle.IsChecked = false;
-                    Save("false");
+                    if (!needsModel)
+                        SaveSetting(KeyLiveCaption, "false");
                 }
-                else if (reason == null && _toggle.IsChecked != true && Setting() == "true")
+                else if (_reason == null && _toggle.IsChecked != true && Setting(KeyLiveCaption) == "true")
                     _toggle.IsChecked = true;
             }
             finally
             {
                 _syncing = false;
             }
-            if (reason != null)
+            if (_reason != null)
                 Stop();
+            else if (_live != null && _runningWith != Signature())
+            {
+                LiveTrace.Write("ui", "설정이 바뀜 " + _runningWith + " → " + Signature() + " — 다시 시작");
+                Stop();
+                Changed?.Invoke();      // 화면이 Update로 새 설정으로 다시 시작한다
+            }
             UpdateState();
+        }
+
+        private string Signature() { return _engine + "|" + (_engine == EngineLocal ? LiveCaptionSettings.RefineToUse(_m)?.Key ?? "none" : ""); }
+
+        private string Refining()
+        {
+            if (_engine != EngineLocal)
+                return "";
+            var r = LiveCaptionSettings.RefineToUse(_m);
+            return r != null ? " + 보정 " + LiveCaptionSettings.RefineLabel(r.Key) : "";
+        }
+
+                private string Describe(string key)
+        {
+            switch (key)
+            {
+                case EngineLocal: return "모니터링 중 말을 이 PC에서 받아써 아래에 붙입니다(한국어, 소리를 밖으로 보내지 않음). 화자는 구분하지 않습니다.";
+                case EngineServer:
+                    var api = ApiSettings.Load(_m);
+                    return "말 구간마다 마이크 소리를 " + api.DisplayName + "(" + ApiEndpoint.HostOf(api.Endpoint) + ")로 보내 받아쓴 글을 아래에 붙입니다. 화자는 구분하지 않습니다.";
+                default: return "Windows가 마이크 소리를 Microsoft 온라인 음성 인식으로 보내 받아씁니다. 이 PC에 설치된 음성 인식 언어로만 됩니다.";
+            }
         }
 
         private void OnToggleClicked()
@@ -150,18 +215,18 @@ namespace FolderssVoice
             if (_syncing)
                 return;
             bool on = _toggle.IsChecked == true;
-            Save(on ? "true" : "false");
+            SaveSetting(KeyLiveCaption, on ? "true" : "false");
+            string key = _engine;
             if (on)
-            {
-                var api = ApiSettings.Load(_m);
-                _status("실시간 자막: 녹음하지 않을 때도 마이크 소리를 " + ApiEndpoint.HostOf(api.Endpoint ?? "") + "로 보냅니다(말 구간마다, 모니터링 중일 때).");
-            }
+                _status(key == EngineLocal ? "실시간 자막: 모니터링 중 말을 이 PC에서 받아씁니다(소리를 밖으로 보내지 않음)."
+                    : key == EngineServer ? "실시간 자막: 녹음하지 않을 때도 마이크 소리를 " + ApiEndpoint.HostOf(ApiSettings.Load(_m).Endpoint ?? "") + "로 보냅니다(말 구간마다, 모니터링 중일 때)."
+                    : "실시간 자막: 모니터링 중 Windows가 마이크 소리를 Microsoft 온라인 음성 인식으로 보냅니다.");
             else
-                _status("실시간 자막을 껐습니다. 더는 소리를 보내지 않습니다.");
+                _status(key == EngineLocal ? "실시간 자막을 껐습니다." : "실시간 자막을 껐습니다. 더는 소리를 보내지 않습니다.");
             Changed?.Invoke();
         }
 
-        /// <summary>스위치가 바뀜 — 화면이 <see cref="Update"/>를 다시 부른다.</summary>
+        /// <summary>스위치·엔진이 바뀜 — 화면이 <see cref="Update"/>를 다시 부른다.</summary>
         public event Action Changed;
 
         /// <summary>
@@ -180,26 +245,54 @@ namespace FolderssVoice
 
         private void Start(int sampleRate)
         {
-            var api = ApiSettings.Load(_m);
-            if (!api.Usable)
+            if (_reason != null)
                 return;
-            var live = new LiveCaptioner(sampleRate, new OpenAiTranscriber(Http(), api.Endpoint, api.Model, "ko", api.ApiKey), contextCaptions: ContextCaptions(_m));
+            ILiveCaptionEngine live;
+            try
+            {
+                switch (_engine)
+                {
+                    case EngineLocal:
+                        live = new LocalLiveEngine(_m.PluginDirectory, ModelFolder, sampleRate, LiveCaptionSettings.RefineToUse(_m));
+                        break;
+                    case EngineServer:
+                        var api = ApiSettings.Load(_m);
+                        if (!api.Usable)
+                            return;
+                        live = new ServerLiveEngine(sampleRate, Http(), api.Endpoint, api.Model, api.ApiKey, ContextCaptions(_m));
+                        break;
+                    default:
+                        live = new WindowsLiveEngine(_m.PluginDirectory, Setting(KeyWindowsLanguage));
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                _problem = "시작하지 못했습니다: " + ex.Message;
+                _status("실시간 자막을 시작하지 못했습니다: " + ex.Message);
+                return;
+            }
             live.Caption += c => Dispatcher.BeginInvoke(new Action(() => OnCaption(live, c)));
+            live.Partial += t => Dispatcher.BeginInvoke(new Action(() => { if (live == _live) SetPartial(t); }));
             live.Problem += (message, fatal) => Dispatcher.BeginInvoke(new Action(() => OnProblem(live, message, fatal)));
+            live.Revised += (c, text) => Dispatcher.BeginInvoke(new Action(() => OnRevised(c, text)));
             _rate = sampleRate;
             _problem = null;
+            _runningWith = Signature();
             Volatile.Write(ref _live, live);
         }
 
-        /// <summary>대기 중인 조각과 진행 중인 요청을 취소한다(화면 닫힘·모니터링 꺼짐·스위치 끔).</summary>
+        /// <summary>멈춘다(화면 닫힘·모니터링 꺼짐·스위치 끔·엔진 바꿈). 이 PC 엔진은 마지막 말을 마무리해 늦게 붙일 수 있다.</summary>
         public void Stop()
         {
             var live = Interlocked.Exchange(ref _live, null);
             live?.Dispose();
+            if (_partial != null)
+                SetPartial("");
             UpdateState();
         }
 
-        private void OnProblem(LiveCaptioner from, string message, bool fatal)
+        private void OnProblem(ILiveCaptionEngine from, string message, bool fatal)
         {
             if (from != _live)
                 return;     // 이미 멈춘 것의 늦은 알림
@@ -210,7 +303,7 @@ namespace FolderssVoice
                 _syncing = true;
                 _toggle.IsChecked = false;
                 _syncing = false;
-                Save("false");
+                SaveSetting(KeyLiveCaption, "false");
                 _status(message);
             }
             UpdateState();
@@ -223,14 +316,14 @@ namespace FolderssVoice
             var live = _live;
             string text;
             if (!_toggle.IsEnabled)
-                text = "외부 인식 서버를 설정하면 켤 수 있습니다";
+                text = _reason ?? "";
             else if (_toggle.IsChecked != true)
-                text = "꺼짐 — 소리를 보내지 않습니다";
+                text = LiveCaptionSettings.EngineLabel(_m, _engine) + Refining() + " · 꺼짐" + (_engine == EngineLocal ? "" : " — 소리를 보내지 않습니다");
             else if (live == null)
-                text = "모니터링이 꺼져 있거나 화면이 가려져 멈춤";
+                text = _problem ?? "모니터링이 꺼져 있거나 화면이 가려져 멈춤";
             else
             {
-                text = "→ " + live.Target + "로 보내는 중";
+                text = live.Target;
                 if (live.Pending > 0)
                     text += " · 인식 대기 " + live.Pending;
                 if (_problem != null)
@@ -240,7 +333,10 @@ namespace FolderssVoice
             _state.ToolTip = text;
         }
 
-        /// <summary>화면 타이머에서 주기적으로: 대기 수 표시.</summary>
+        /// <summary>고른 엔진을 지금 쓸 수 없음(모델 없음·허용 안 됨) — 화면이 주기적으로 다시 확인해 모델을 넣거나 허용하면 곧 켤 수 있게 한다.</summary>
+        public bool Unavailable { get { return _reason != null; } }
+
+        /// <summary>화면 타이머에서 주기적으로: 대기 수·상태 표시.</summary>
         public void Tick()
         {
             if (_live != null)
@@ -249,35 +345,63 @@ namespace FolderssVoice
 
         // ───────────────────────── 줄 ─────────────────────────
 
-        private void OnCaption(LiveCaptioner from, LiveCaption caption)
+        private void OnCaption(ILiveCaptionEngine from, LiveCaption caption)
         {
             _problem = null;
             if (caption.RecordingPath != null)
                 SaveForRecording(caption);
+            LiveTrace.Write("ui", "caption #" + (_lines.Count + 1) + " follow=" + _follow + " \"" + caption.Text + "\"");
             _lines.Add(caption);
-            _list.Items.Add(Row(caption));
+            var piece = Piece(caption);
+            _runs[caption] = piece;
+            _flow.Inlines.InsertBefore(_partial, piece);
             while (_lines.Count > MaxLines)
             {
+                _runs.Remove(_lines[0]);
                 _lines.RemoveAt(0);
-                _list.Items.RemoveAt(0);
+                _flow.Inlines.Remove(_flow.Inlines.FirstInline);
             }
-            _list.ScrollIntoView(_list.Items[_list.Items.Count - 1]);
             UpdateButtons();
             UpdateState();
         }
 
-        private static FrameworkElement Row(LiveCaption c)
+        /// <summary>확정된 말 한 조각(뒤에 띄어쓰기). 시각은 글 위에 마우스를 올리면 보인다.</summary>
+        private static Run Piece(LiveCaption c)
         {
-            var t = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 1) };
-            var time = new Run(TimeLabel(c) + "  ") { FontFamily = Mono, FontSize = 11 };
-            time.SetResourceReference(TextElement.ForegroundProperty, "SecondaryText");
-            var text = new Run(c.Text);
-            text.SetResourceReference(TextElement.ForegroundProperty, "PrimaryText");
-            t.Inlines.Add(time);
-            t.Inlines.Add(text);
-            if (c.RecordingPath != null)
-                t.ToolTip = "녹음 " + Path.GetFileName(c.RecordingPath) + " 기준 시각";
-            return t;
+            var run = new Run(c.Text + " ");
+            run.ToolTip = TimeLabel(c) + (c.RecordingPath != null ? "  (녹음 " + Path.GetFileName(c.RecordingPath) + " 기준 시각)" : "");
+            return run;
+        }
+
+        /// <summary>말하는 중 글을 맨 끝에 보인다. 따라 내려가기는 <see cref="_scroll"/>의 ScrollChanged가 맡는다(위를 읽는 중이면 그대로).</summary>
+        private void SetPartial(string text)
+        {
+            _partial.Text = text ?? "";
+        }
+
+        /// <summary>2단계가 더 정확한 글을 보냄: 그 조각만 바꾸고, 녹음 중에 한 말이면 .live.txt도 다시 쓴다(늦게 와도 — 엔진을 멈춘 뒤라도).</summary>
+        private void OnRevised(LiveCaption caption, string text)
+        {
+            if (!_runs.TryGetValue(caption, out var run))
+            {
+                LiveTrace.Write("ui", "revise 무시(지웠거나 밀려남) \"" + text + "\"");
+                return;     // 지웠거나 오래돼 밀려남
+            }
+            LiveTrace.Write("ui", "revise \"" + caption.Text + "\" → \"" + text + "\"");
+            caption.Text = text;
+            run.Text = text + " ";
+            run.ToolTip = TimeLabel(caption) + " · 보정됨" + (caption.RecordingPath != null ? "  (녹음 " + Path.GetFileName(caption.RecordingPath) + " 기준 시각)" : "");
+            if (caption.RecordingPath != null)
+                SaveForRecording(caption);
+        }
+
+        private void ClearFlow()
+        {
+            _follow = true;
+            _runs.Clear();
+            _flow.Inlines.Clear();
+            _partial.Text = "";
+            _flow.Inlines.Add(_partial);
         }
 
         private static string TimeLabel(LiveCaption c) { return LiveCaptionText.TimeLabel(c); }
@@ -342,15 +466,15 @@ namespace FolderssVoice
             }
         }
 
-        private string Setting()
+        private string Setting(string key)
         {
-            try { return _m.GetSetting(KeyLiveCaption); }
+            try { return _m.GetSetting(key); }
             catch (Exception) { return null; }
         }
 
-        private void Save(string value)
+        private void SaveSetting(string key, string value)
         {
-            try { _m.SetSetting(KeyLiveCaption, value); }
+            try { _m.SetSetting(key, value); }
             catch (Exception ex) { _status("설정을 저장하지 못했습니다: " + ex.Message); }
         }
 
@@ -360,5 +484,6 @@ namespace FolderssVoice
                 _http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };     // 말 조각 하나(최대 12초)에 충분
             return _http;
         }
+
     }
 }

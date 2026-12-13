@@ -10,3 +10,6 @@ docs/experiments/**/data/
 docs/experiments/**/models/
 docs/experiments/**/pretrained_models/
 .venv/
+
+# 로컬 시험 자료(TTS 음성 등) — 저장소에 넣지 않음
+tmp/

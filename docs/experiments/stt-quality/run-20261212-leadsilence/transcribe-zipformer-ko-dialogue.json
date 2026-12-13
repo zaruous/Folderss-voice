@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "engine": "zipformer-ko + pyannote-segmentation-3.0",
+  "speakers": [
+    {
+      "id": "S1",
+      "name": "화자 1"
+    },
+    {
+      "id": "S2",
+      "name": "화자 2"
+    }
+  ],
+  "lines": [
+    {
+      "start": 1.03,
+      "end": 3.07,
+      "speaker": "S1",
+      "text": "혹시 어제고낸 메일 보셨어요?"
+    },
+    {
+      "start": 3.71,
+      "end": 4.65,
+      "speaker": "S2",
+      "text": "아직 못 봤어요."
+    },
+    {
+      "start": 6.24,
+      "end": 7.25,
+      "speaker": "S2",
+      "text": "무슨 내용이었죠?"
+    },
+    {
+      "start": 7.91,
+      "end": 11.02,
+      "speaker": "S1",
+      "text": "다음 달 일정이 조금 바뀌어서 공유들였어요."
+    },
+    {
+      "start": 11.67,
+      "end": 14.16,
+      "speaker": "S2",
+      "text": "아 그럼 출장도 미뤄지는 건가요?"
+    },
+    {
+      "start": 14.81,
+      "end": 17.6,
+      "speaker": "S1",
+      "text": "네. 둘째 주로 옮기면 될 것 같아요."
+    },
+    {
+      "start": 18.24,
+      "end": 19.08,
+      "speaker": "S2",
+      "text": "알겠습니다."
+    },
+    {
+      "start": 20.52,
+      "end": 22.12,
+      "speaker": "S2",
+      "text": "팀원들한테도 전달할게요."
+    },
+    {
+      "start": 22.78,
+      "end": 23.49,
+      "speaker": "S1",
+      "text": "고마워요."
+    },
+    {
+      "start": 24.43,
+      "end": 26.41,
+      "speaker": "S1",
+      "text": "그럼 목요일에 다시 이야기해요."
+    }
+  ]
+}

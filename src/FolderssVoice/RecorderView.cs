@@ -741,8 +741,8 @@ namespace FolderssVoice
             if (_player != null)
                 _transcriptPanel.SetPlayPosition(_player.Position.TotalSeconds);
             _livePanel.Tick();
-            if (++_liveTicks % 60 == 0 && _livePanel.Current != null)
-                _livePanel.RefreshAvailability();     // 약 2초마다: 설정에서 허용을 풀면 곧 멈춘다
+            if (++_liveTicks % 60 == 0)
+                _livePanel.RefreshAvailability();     // 약 2초마다: 설정(엔진·보정·허용)과 모델을 다시 읽는다 — 허용을 풀면 곧 멈추고, 바꾸면 새 설정으로 다시 시작
         }
 
         private void UpdateLevel()
