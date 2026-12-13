@@ -29,7 +29,7 @@ namespace FolderssVoice
             public Ellipse Dot;
             public TextBlock State, Fit;
             public Ellipse FitDot;
-            public Button Button;
+            public Button Button, Delete;
         }
 
         private readonly List<InstallItem> _installItems = new List<InstallItem>();
@@ -60,7 +60,7 @@ namespace FolderssVoice
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });   // 이름·용도
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });                          // 크기
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(92) });                     // 판정
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });                     // 버튼
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });                          // 받기·삭제
             var items = new[]
             {
                 new InstallItem { Name = "한국어 스트리밍 Zipformer", Use = "실시간 자막 — 이 PC 엔진(1단계)", Files = ModelCatalog.KoreanStreaming, Need = SpecCheck.Zipformer },
@@ -109,7 +109,15 @@ namespace FolderssVoice
                 AutomationProperties.SetAutomationId(it.Button, "InstallDownload" + row);
                 ToolTipService.SetShowOnDisabled(it.Button, true);
                 it.Button.Click += (o, e) => DownloadClick(item.Button, item.State, () => ModelCatalog.Missing(LiveCaptionSettings.ModelFolder(_m), item.Files));
-                Place(grid, it.Button, row, 4);
+                // 삭제: 받은 파일(받다 만 .part 포함)을 휴지통으로. 두 버튼 자리는 늘 같게(Hidden) — 행마다 버튼 위치가 흔들리지 않게
+                it.Delete = new Button { Content = "삭제", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                    ToolTip = "이 모델 파일을 휴지통으로 옮깁니다(다시 [받기]로 설치)." };
+                AutomationProperties.SetAutomationId(it.Delete, "InstallDelete" + row);
+                it.Delete.Click += (o, e) => DeleteModel(item);
+                var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                actions.Children.Add(it.Button);
+                actions.Children.Add(it.Delete);
+                Place(grid, actions, row, 4);
                 _installItems.Add(it);
                 row++;
             }
@@ -181,6 +189,45 @@ namespace FolderssVoice
         /// 줄마다 설치됨(초록 점) / 일부만 / 설치 안 됨(주황 점), 판정, [받기]. 받는 중이면 그 줄의 상태·버튼은 진행률을 쓰므로 건드리지 않는다.
         /// 디스크가 모자라면 [받기]를 막고 툴팁에 이유.
         /// </summary>
+        /// <summary>이 모델의 파일 중 폴더에 있는 것(받다 만 .part 포함).</summary>
+        private static List<string> ModelFiles(string folder, InstallItem it)
+        {
+            var found = new List<string>();
+            foreach (var f in it.Files)
+                foreach (var path in new[] { System.IO.Path.Combine(folder, f.Name), System.IO.Path.Combine(folder, f.Name) + ".part" })
+                    if (System.IO.File.Exists(path))
+                        found.Add(path);
+            return found;
+        }
+
+        /// <summary>모델 파일을 확인 후 휴지통으로 옮긴다. 실시간 자막·자막 만들기가 쓰고 있으면 옮기지 못하고 이유를 보인다.</summary>
+        private void DeleteModel(InstallItem it)
+        {
+            string folder = LiveCaptionSettings.ModelFolder(_m);
+            var files = ModelFiles(folder, it);
+            if (files.Count == 0)
+            {
+                UpdateInstallList();
+                return;
+            }
+            long bytes = files.Sum(f => new System.IO.FileInfo(f).Length);
+            if (!ConfirmDialog.Show(Window.GetWindow(it.Delete), "모델 삭제", it.Name + " 파일 " + files.Count + "개(" + SpecCheck.Size(bytes) + ")를 휴지통으로 옮길까요?",
+                    "다시 쓰려면 [받기]로 설치합니다. 휴지통을 비우기 전까지 디스크 공간은 그대로입니다.", "삭제", focusCancel: true))
+                return;
+            try
+            {
+                RecycleBin.Send(files.ToArray());
+                _installResult.Text = it.Name + ": 휴지통으로 옮겼습니다.";
+                _installResult.ToolTip = null;
+            }
+            catch (Exception ex)
+            {
+                _installResult.Text = it.Name + ": 삭제하지 못했습니다 — 실시간 자막·자막 만들기가 쓰고 있으면 끄고 다시 하세요.";
+                _installResult.ToolTip = ex.Message;
+            }
+            UpdateInstallList();
+        }
+
         private void UpdateInstallList()
         {
             if (_installSummary == null)
@@ -209,6 +256,8 @@ namespace FolderssVoice
                 it.Button.Visibility = ok ? Visibility.Hidden : Visibility.Visible;
                 it.Button.IsEnabled = !verdict.BlockDownload && _downloading == null && _benchmarking == null;
                 it.Button.ToolTip = verdict.BlockDownload ? verdict.Reason : null;
+                it.Delete.Visibility = ModelFiles(folder, it).Count > 0 ? Visibility.Visible : Visibility.Hidden;
+                it.Delete.IsEnabled = _downloading == null && _benchmarking == null;
             }
             _installSummary.Text = "설치됨 " + installed + " / " + _installItems.Count;
             if (_benchButton != null && _benchmarking == null)

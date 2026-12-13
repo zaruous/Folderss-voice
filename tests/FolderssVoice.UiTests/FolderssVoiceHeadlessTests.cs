@@ -407,7 +407,15 @@ namespace FolderssVoice.UiTests
                         fs.SetLength(f.Item2);
                 ui.Run(() => Ui.Click(Ui.ById<Button>(window, "InstallRefresh")));
                 await ui.WaitUntil(() => Ui.ById<TextBlock>(window, "InstallState3").Text == "설치됨", Wait, "화자 나누기 설치됨");
-                ui.Run(() => Assert.NotEqual(Visibility.Visible, Ui.ById<Button>(window, "InstallDownload3").Visibility));
+                ui.Run(() =>
+                {
+                    Assert.NotEqual(Visibility.Visible, Ui.ById<Button>(window, "InstallDownload3").Visibility);
+                    Assert.Equal(Visibility.Visible, Ui.ById<Button>(window, "InstallDelete3").Visibility);     // 받은 모델은 [삭제]가 보임
+                    for (int i = 0; i < 4; i++)     // 파일이 하나도 없는 모델은 [삭제]를 감춤
+                        if (Ui.ById<TextBlock>(window, "InstallState" + i).Text == "설치 안 됨")
+                            Assert.NotEqual(Visibility.Visible, Ui.ById<Button>(window, "InstallDelete" + i).Visibility);
+                    _out.WriteLine("캡처: " + Ui.Snap(window, plugin.ShotFolder, "settings-install-delete"));
+                });
                 Assert.Empty(ui.TakeErrors());
             }
             finally
