@@ -328,6 +328,8 @@ namespace FolderssVoice
         private TextBlock _dockerState, _serverGpu, _dockerResult;
         private Ellipse _serverGpuDot;
         private Button _dockerStart, _dockerStop, _dockerRegister, _dockerCheck;
+        private ComboBox _serverPrecision;
+        private SpeachesPrecision SelectedPrecision { get { return (_serverPrecision?.SelectedItem as ComboBoxItem)?.Tag is SpeachesPrecision p ? p : SpeachesPrecision.Float16; } }
         private CancellationTokenSource _dockerWork, _dockerChecking;
         private SpeachesStatus _dockerStatus;
         private static readonly HttpClient DockerHttp = new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
@@ -342,7 +344,9 @@ namespace FolderssVoice
                 + "둘 다 있으면 엔진이 켜져 있는 쪽, 둘 다 켜져 있으면 Docker를 씁니다.\n"
                 + "Podman은 GPU를 CDI(nvidia.com/gpu=all)로 붙이므로 podman machine 안에 nvidia-container-toolkit과 CDI 명세가 있어야 합니다.\n"
                 + "위 'Whisper large-v3' 행(이 PC 모델)은 컨테이너 없이 CPU로 돌아 느리고(녹음 길이와 비슷) 자막 만들기에만 씁니다.\n"
-                + "[외부 서버에 등록]하면 자막 만들기·실시간 자막 엔진에서 '서버: " + SpeachesServer.ServerName + "'으로 고릅니다."));
+                + "[외부 서버에 등록]하면 자막 만들기·실시간 자막 엔진에서 '서버: " + SpeachesServer.ServerName + "'으로 고릅니다.\n"
+                + "계산 형식마다 컨테이너·포트가 따로입니다(float16 8000, int8_float16 8001, int8 8002 — 모델 파일은 같이 씀).\n"
+                + "여러 형식을 동시에 켜 두면 GPU 메모리가 모자랄 수 있으니 안 쓰는 형식은 [중지]하세요."));
             var gpuRow = new DockPanel { Margin = new Thickness(0, 6, 0, 2), Background = Brushes.Transparent };
             _serverGpuDot = new Ellipse { Width = 9, Height = 9, Margin = new Thickness(0, 4, 6, 0), VerticalAlignment = VerticalAlignment.Top };
             _serverGpu = new TextBlock { TextWrapping = TextWrapping.Wrap };
@@ -352,6 +356,24 @@ namespace FolderssVoice
             gpuRow.Children.Add(_serverGpuDot);
             gpuRow.Children.Add(_serverGpu);
             panel.Children.Add(gpuRow);
+            panel.Children.Add(Label("계산 형식"));
+            _serverPrecision = Combo("InstallServerPrecision", 420);
+            foreach (var p in SpeachesServer.Precisions)
+                _serverPrecision.Items.Add(new ComboBoxItem { Content = SpeachesServer.PrecisionLabel(p), Tag = p });
+            _serverPrecision.SelectedIndex = 0;
+            Tip(_serverPrecision, "형식은 컨테이너를 만들 때 정해지므로 형식마다 컨테이너를 따로 만듭니다(지우지 않음).\n"
+                + "int8_float16·int8은 GPU 메모리를 덜 쓰지만 정확도가 조금 낮을 수 있습니다 — 같은 녹음으로 비교해 보세요.\n"
+                + "아래 버튼·상태는 고른 형식의 컨테이너에만 적용됩니다.");
+            _serverPrecision.SelectionChanged += (o, e) =>
+            {
+                _dockerStatus = null;
+                _dockerResult.Text = "";
+                _dockerState.Text = "확인 중…";
+                _dockerState.ToolTip = null;
+                UpdateDockerButtons();
+                CheckDocker();
+            };
+            panel.Children.Add(_serverPrecision);
             _dockerState = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 4) };
             _dockerState.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
             AutomationProperties.SetAutomationId(_dockerState, "InstallDockerState");
@@ -361,8 +383,7 @@ namespace FolderssVoice
             _dockerStart = new Button { Content = "설치·시작", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(0, 0, 6, 0),
                 ToolTip = "컨테이너가 없으면 만들고(이미지 받기), 있으면 시작합니다. 서버가 뜨면 large-v3 모델을 받습니다." };
             _dockerStop = new Button { Content = "중지", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(0, 0, 6, 0), ToolTip = "컨테이너를 멈춥니다(지우지 않음 — 받은 이미지·모델은 그대로)." };
-            _dockerRegister = new Button { Content = "외부 서버에 등록", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(0, 0, 6, 0),
-                ToolTip = "[외부 서버] 목록에 '" + SpeachesServer.ServerName + "'(" + SpeachesServer.BaseUrl + ", " + SpeachesServer.ModelId + ", 전송 허용)을 바로 추가합니다." };
+            _dockerRegister = new Button { Content = "외부 서버에 등록", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(0, 0, 6, 0) };
             _dockerCheck = new Button { Content = "상태 확인", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight };
             AutomationProperties.SetAutomationId(_dockerStart, "InstallDockerStart");
             AutomationProperties.SetAutomationId(_dockerStop, "InstallDockerStop");
@@ -400,7 +421,7 @@ namespace FolderssVoice
 
         private bool IsDockerServerRegistered()
         {
-            return SpeachesServer.IsRegistered((_servers ?? new List<ApiSettings>()).Select(s => (s.Url, s.Model)));
+            return SpeachesServer.IsRegistered((_servers ?? new List<ApiSettings>()).Select(s => (s.Url, s.Model)), SelectedPrecision);
         }
 
         private void UpdateDockerButtons()
@@ -416,7 +437,12 @@ namespace FolderssVoice
             bool registered = IsDockerServerRegistered();
             _dockerRegister.Content = registered ? "등록됨" : "외부 서버에 등록";
             _dockerRegister.IsEnabled = !registered;
+            var p = SelectedPrecision;
+            _dockerRegister.ToolTip = "[외부 서버] 목록에 '" + SpeachesServer.ServerNameOf(p) + "'(" + SpeachesServer.BaseUrlOf(p) + ", " + SpeachesServer.ModelId + ", 전송 허용)을 바로 추가합니다.";
             _dockerCheck.IsEnabled = !busy && _dockerChecking == null;
+            // 작업·확인 중에 형식을 바꾸면 상태가 다른 컨테이너 것과 섞이므로 막는다
+            if (_serverPrecision != null)
+                _serverPrecision.IsEnabled = !busy && _dockerChecking == null;
         }
 
         /// <summary>Docker/Podman 상태 한 줄과 툴팁(할 일·자세한 이유).</summary>
@@ -462,7 +488,7 @@ namespace FolderssVoice
             UpdateDockerButtons();
             try
             {
-                _dockerStatus = await SpeachesStatus.CheckAsync(DockerHttp, cts.Token);
+                _dockerStatus = await SpeachesStatus.CheckAsync(DockerHttp, SelectedPrecision, cts.Token);
                 ShowDockerState(IsDockerServerRegistered());
             }
             catch (OperationCanceledException) { }
@@ -495,17 +521,19 @@ namespace FolderssVoice
                 return;
             bool create = s.Container == ContainerState.Missing;
             var engine = s.Engine;
+            var precision = s.Precision;
+            string container = SpeachesServer.ContainerNameOf(precision);
             string command = SpeachesServer.Command(engine);
             string detail = create
-                ? SpeachesServer.DisplayName(engine) + " 이미지(" + SpeachesServer.Image + ")와 large-v3 모델을 받습니다(" + SpeachesServer.DownloadSizeText + "). 컨테이너는 127.0.0.1:" + SpeachesServer.Port + "에만 열고 GPU 전체를 씁니다. PC를 켜면 다시 시작합니다(unless-stopped)."
-                : "멈춰 있는 컨테이너 '" + SpeachesServer.ContainerName + "'를 시작하고, large-v3 모델이 없으면 받습니다(약 3GB).";
+                ? SpeachesServer.DisplayName(engine) + " 이미지(" + SpeachesServer.Image + ")와 large-v3 모델을 받습니다(" + SpeachesServer.DownloadSizeText + "), 계산 형식 " + (SpeachesServer.ComputeTypeOf(precision) ?? "float16") + ". 컨테이너 '" + container + "'는 127.0.0.1:" + SpeachesServer.PortOf(precision) + "에만 열고 GPU 전체를 씁니다. PC를 켜면 다시 시작합니다(unless-stopped)."
+                : "멈춰 있는 컨테이너 '" + container + "'를 시작하고, large-v3 모델이 없으면 받습니다(약 3GB).";
             if (!ConfirmDialog.Show(Window.GetWindow(_dockerStart), "이 PC 서버 설치·시작", create ? "Whisper large-v3 GPU 서버를 설치하고 시작할까요?" : "Whisper large-v3 GPU 서버를 시작할까요?", detail, create ? "설치·시작" : "시작"))
                 return;
             var cts = _dockerWork = new CancellationTokenSource();
             UpdateDockerButtons();
             try
             {
-                var args = SpeachesServer.StartOrRunArguments(s.Container, engine);
+                var args = SpeachesServer.StartOrRunArguments(s.Container, engine, precision);
                 if (args != null)
                 {
                     _dockerResult.Text = create ? "이미지 받고 컨테이너 만드는 중…(수 분~수십 분)" : "컨테이너 시작 중…";
@@ -517,24 +545,24 @@ namespace FolderssVoice
                 // 서버가 응답할 때까지(최대 10분) — 로그 마지막 줄을 보인다
                 string models = null;
                 var until = DateTime.UtcNow.AddMinutes(10);
-                while ((models = await SpeachesStatus.GetModelsAsync(DockerHttp, cts.Token)) == null)
+                while ((models = await SpeachesStatus.GetModelsAsync(DockerHttp, precision, cts.Token)) == null)
                 {
                     if (DateTime.UtcNow > until)
-                        throw new TimeoutException("10분 안에 서버가 응답하지 않습니다 — " + command + " logs " + SpeachesServer.ContainerName + "로 확인하세요.");
-                    var log = await DockerCli.RunAsync(engine, SpeachesServer.LogsArguments(1), TimeSpan.FromSeconds(10), cts.Token);
+                        throw new TimeoutException("10분 안에 서버가 응답하지 않습니다 — " + command + " logs " + container + "로 확인하세요.");
+                    var log = await DockerCli.RunAsync(engine, SpeachesServer.LogsArguments(1, precision), TimeSpan.FromSeconds(10), cts.Token);
                     _dockerResult.Text = "서버 시작 기다리는 중… " + SpeachesServer.LastLine(log.Output + log.Error);
                     await Task.Delay(3000, cts.Token);
                 }
                 if (!SpeachesServer.ModelsContain(models, SpeachesServer.ModelId))
                 {
                     _dockerResult.Text = "large-v3 모델 받는 중…(약 3GB)";
-                    var post = DockerHttp.PostAsync(SpeachesServer.ModelUrl, null, cts.Token);
+                    var post = DockerHttp.PostAsync(SpeachesServer.ModelUrlOf(precision), null, cts.Token);
                     while (!post.IsCompleted)
                     {
                         await Task.WhenAny(post, Task.Delay(3000, cts.Token));
                         if (post.IsCompleted)
                             break;
-                        var log = await DockerCli.RunAsync(engine, SpeachesServer.LogsArguments(1), TimeSpan.FromSeconds(10), cts.Token);
+                        var log = await DockerCli.RunAsync(engine, SpeachesServer.LogsArguments(1, precision), TimeSpan.FromSeconds(10), cts.Token);
                         _dockerResult.Text = "large-v3 모델 받는 중… " + SpeachesServer.LastLine(log.Output + log.Error);
                     }
                     using (var response = await post)
@@ -569,7 +597,7 @@ namespace FolderssVoice
             _dockerResult.Text = "컨테이너 멈추는 중…";
             try
             {
-                var r = await DockerCli.RunAsync(s.Engine, SpeachesServer.StopArguments(), TimeSpan.FromMinutes(2), cts.Token);
+                var r = await DockerCli.RunAsync(s.Engine, SpeachesServer.StopArguments(s.Precision), TimeSpan.FromMinutes(2), cts.Token);
                 _dockerResult.Text = r.Ok ? "멈췄습니다(컨테이너·이미지·모델은 그대로)." : "멈추지 못했습니다: " + r.Message;
             }
             catch (OperationCanceledException)
@@ -592,11 +620,12 @@ namespace FolderssVoice
                 UpdateDockerButtons();
                 return;
             }
-            var srv = new ApiSettings { Id = ApiServers.NewId(), Name = SpeachesServer.ServerName, Url = SpeachesServer.BaseUrl, Model = SpeachesServer.ModelId, ApiKey = "", Allowed = true };
+            var precision = SelectedPrecision;
+            var srv = new ApiSettings { Id = ApiServers.NewId(), Name = SpeachesServer.ServerNameOf(precision), Url = SpeachesServer.BaseUrlOf(precision), Model = SpeachesServer.ModelId, ApiKey = "", Allowed = true };
             try
             {
                 var stored = ApiServers.Load(_m);
-                if (!SpeachesServer.IsRegistered(stored.Select(x => (x.Url, x.Model))))
+                if (!SpeachesServer.IsRegistered(stored.Select(x => (x.Url, x.Model)), precision))
                 {
                     stored.Add(srv.Clone());
                     ApiServers.Save(_m, stored);
@@ -609,7 +638,7 @@ namespace FolderssVoice
             }
             _servers.Add(srv);
             _serverList?.Items.Add(srv);
-            _dockerResult.Text = "'" + SpeachesServer.ServerName + "'을 외부 서버에 추가했습니다(127.0.0.1 — 소리는 PC 밖으로 안 나감).";
+            _dockerResult.Text = "'" + SpeachesServer.ServerNameOf(precision) + "'을 외부 서버에 추가했습니다(127.0.0.1 — 소리는 PC 밖으로 안 나감).";
             if (_dockerStatus != null)
                 ShowDockerState(true);
             UpdateDockerButtons();

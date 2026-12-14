@@ -310,6 +310,39 @@ namespace FolderssVoice.Tests
             Assert.Equal("docker", SpeachesServer.Command(ContainerEngine.Docker));
         }
 
+        [Fact]
+        public void Precision_SeparateContainerPortAndComputeType()
+        {
+            // float16(기본)은 기존 컨테이너와 같음(환경 변수 없음, 8000)
+            Assert.DoesNotContain(SpeachesServer.RunArguments(ContainerEngine.Docker, SpeachesPrecision.Float16), a => a.StartsWith("WHISPER__", StringComparison.Ordinal));
+            Assert.Equal(new[] { "run", "-d", "--name", "speaches-int8-float16", "--gpus", "all", "--restart", "unless-stopped", "-p", "127.0.0.1:8001:8000",
+                "-e", "WHISPER__COMPUTE_TYPE=int8_float16",
+                "-v", "speaches-hf-cache:/home/ubuntu/.cache/huggingface/hub", "ghcr.io/speaches-ai/speaches:latest-cuda" }, SpeachesServer.RunArguments(ContainerEngine.Docker, SpeachesPrecision.Int8Float16));
+            Assert.Equal(new[] { "run", "-d", "--name", "speaches-int8", "--device", "nvidia.com/gpu=all", "--restart", "unless-stopped", "-p", "127.0.0.1:8002:8000",
+                "-e", "WHISPER__COMPUTE_TYPE=int8",
+                "-v", "speaches-hf-cache:/home/ubuntu/.cache/huggingface/hub", "ghcr.io/speaches-ai/speaches:latest-cuda" }, SpeachesServer.RunArguments(ContainerEngine.Podman, SpeachesPrecision.Int8));
+            Assert.Equal(new[] { "start", "speaches-int8" }, SpeachesServer.StartOrRunArguments(ContainerState.Stopped, ContainerEngine.Docker, SpeachesPrecision.Int8));
+            Assert.Equal(new[] { "stop", "speaches-int8-float16" }, SpeachesServer.StopArguments(SpeachesPrecision.Int8Float16));
+            Assert.Equal(new[] { "ps", "-a", "--filter", "name=^speaches-int8$", "--format", "{{.Names}}|{{.State}}" }, SpeachesServer.PsArguments(SpeachesPrecision.Int8));
+            Assert.Equal("speaches-int8", SpeachesServer.LogsArguments(1, SpeachesPrecision.Int8)[3]);
+            Assert.Equal("http://127.0.0.1:8001/v1", SpeachesServer.BaseUrlOf(SpeachesPrecision.Int8Float16));
+            Assert.Equal("http://127.0.0.1:8002/v1/models", SpeachesServer.ModelsUrlOf(SpeachesPrecision.Int8));
+            Assert.Equal(3, new[] { SpeachesPrecision.Float16, SpeachesPrecision.Int8Float16, SpeachesPrecision.Int8 }.Select(SpeachesServer.ServerNameOf).Distinct().Count());
+            Assert.Equal(SpeachesServer.ServerName, SpeachesServer.ServerNameOf(SpeachesPrecision.Float16));
+        }
+
+        [Fact]
+        public void Precision_ParsePsAndRegisteredMatchOwnContainer()
+        {
+            Assert.Equal(ContainerState.Running, SpeachesServer.ParsePs("speaches-int8|running", SpeachesPrecision.Int8));
+            Assert.Equal(ContainerState.Missing, SpeachesServer.ParsePs("speaches-int8|running", SpeachesPrecision.Float16));
+            Assert.Equal(ContainerState.Missing, SpeachesServer.ParsePs("speaches|running", SpeachesPrecision.Int8));
+            var int8f16 = new[] { ("http://127.0.0.1:8001/v1", SpeachesServer.ModelId) };
+            Assert.True(SpeachesServer.IsRegistered(int8f16, SpeachesPrecision.Int8Float16));
+            Assert.False(SpeachesServer.IsRegistered(int8f16, SpeachesPrecision.Float16));
+            Assert.False(SpeachesServer.IsRegistered(int8f16, SpeachesPrecision.Int8));
+        }
+
         [Theory]
         // docker 설치·실행, docker 설치, podman 설치·실행, podman 설치 → 고를 엔진(null: 둘 다 없음)
         [InlineData(true, true, true, true, ContainerEngine.Docker)]     // 둘 다 돌면 Docker

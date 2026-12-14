@@ -9,6 +9,8 @@ namespace FolderssVoice.Core
     /// "이 PC 서버 (Docker/Podman · GPU)": Speaches(faster-whisper, OpenAI 호환) 컨테이너로 Whisper large-v3를 GPU에서 돌린다.
     /// 여기는 docker·podman 명령 인수·상태 해석·등록 여부 판단만(단위 시험). 실행은 Platform/DockerCli, 화면은 설정 > 녹음기 > [설치].
     /// 컨테이너·이미지를 지우는 명령은 일부러 두지 않는다(실수로 받은 모델·설정을 지우지 않게).
+    /// 계산 형식(<see cref="SpeachesPrecision"/>)마다 컨테이너·포트를 따로 둔다(형식은 컨테이너를 만들 때 정해지고, 바꾸려면 지워야 하므로).
+    /// 모델 캐시 볼륨·이미지는 같이 쓴다. 이름 없는 상수·인수 기본값은 float16(기존 컨테이너).
     /// </summary>
     public static class SpeachesServer
     {
@@ -25,6 +27,34 @@ namespace FolderssVoice.Core
 
         public static string ModelsUrl { get { return BaseUrl + "/models"; } }
         public static string ModelUrl { get { return BaseUrl + "/models/" + ModelId; } }
+
+        public static readonly SpeachesPrecision[] Precisions = { SpeachesPrecision.Float16, SpeachesPrecision.Int8Float16, SpeachesPrecision.Int8 };
+
+        /// <summary>Speaches WHISPER__COMPUTE_TYPE 값. float16은 null(설정 안 함 = 모델 저장 형식 float16, 기존 컨테이너와 같게).</summary>
+        public static string ComputeTypeOf(SpeachesPrecision p)
+        {
+            return p == SpeachesPrecision.Int8Float16 ? "int8_float16" : p == SpeachesPrecision.Int8 ? "int8" : null;
+        }
+        public static string ContainerNameOf(SpeachesPrecision p)
+        {
+            return p == SpeachesPrecision.Int8Float16 ? ContainerName + "-int8-float16" : p == SpeachesPrecision.Int8 ? ContainerName + "-int8" : ContainerName;
+        }
+        public static int PortOf(SpeachesPrecision p)
+        {
+            return p == SpeachesPrecision.Int8Float16 ? Port + 1 : p == SpeachesPrecision.Int8 ? Port + 2 : Port;
+        }
+        public static string BaseUrlOf(SpeachesPrecision p) { return "http://127.0.0.1:" + PortOf(p).ToString(System.Globalization.CultureInfo.InvariantCulture) + "/v1"; }
+        public static string ModelsUrlOf(SpeachesPrecision p) { return BaseUrlOf(p) + "/models"; }
+        public static string ModelUrlOf(SpeachesPrecision p) { return BaseUrlOf(p) + "/models/" + ModelId; }
+        /// <summary>외부 서버 목록에 들어갈 이름. float16은 기존 이름 그대로.</summary>
+        public static string ServerNameOf(SpeachesPrecision p) { return p == SpeachesPrecision.Float16 ? ServerName : ServerName + " (" + ComputeTypeOf(p) + ")"; }
+        /// <summary>선택 칸 글(메모리는 faster-whisper 공개 벤치마크 기준 추정).</summary>
+        public static string PrecisionLabel(SpeachesPrecision p)
+        {
+            return p == SpeachesPrecision.Int8Float16 ? "int8_float16 — GPU 메모리 약 3GB(추정), 정확도 조금 낮을 수 있음"
+                : p == SpeachesPrecision.Int8 ? "int8 — GPU 메모리 약 3GB(추정), 정확도 조금 낮을 수 있음"
+                : "float16 (기본) — GPU 메모리 약 4.5GB(추정)";
+        }
 
         /// <summary>실행 파일 이름(PATH에서 찾음).</summary>
         public static string Command(ContainerEngine engine) { return engine == ContainerEngine.Podman ? "podman" : "docker"; }
@@ -47,47 +77,52 @@ namespace FolderssVoice.Core
         /// 컨테이너가 없을 때 만들고 시작: GPU 전체, 다시 시작 정책, 127.0.0.1:8000, 모델 캐시 볼륨.
         /// GPU: Docker는 --gpus all, Podman은 CDI 장치(nvidia.com/gpu=all — podman machine 안에 CDI 명세가 있어야 함).
         /// </summary>
-        public static string[] RunArguments(ContainerEngine engine = ContainerEngine.Docker)
+        public static string[] RunArguments(ContainerEngine engine = ContainerEngine.Docker, SpeachesPrecision precision = SpeachesPrecision.Float16)
         {
             string[] gpu = engine == ContainerEngine.Podman ? new[] { "--device", "nvidia.com/gpu=all" } : new[] { "--gpus", "all" };
-            return new[] { "run", "-d", "--name", ContainerName }.Concat(gpu).Concat(new[]
+            string compute = ComputeTypeOf(precision);
+            // 컨테이너 안 포트는 늘 8000, 바깥(127.0.0.1) 포트만 형식마다 다르다
+            return new[] { "run", "-d", "--name", ContainerNameOf(precision) }.Concat(gpu).Concat(new[]
             {
                 "--restart", "unless-stopped",
-                "-p", "127.0.0.1:" + Port + ":" + Port,
+                "-p", "127.0.0.1:" + PortOf(precision) + ":" + Port
+            }).Concat(compute == null ? new string[0] : new[] { "-e", "WHISPER__COMPUTE_TYPE=" + compute }).Concat(new[]
+            {
                 "-v", Volume + ":/home/ubuntu/.cache/huggingface/hub",
                 Image
             }).ToArray();
         }
 
-        public static string[] StartArguments() { return new[] { "start", ContainerName }; }
-        public static string[] StopArguments() { return new[] { "stop", ContainerName }; }
+        public static string[] StartArguments(SpeachesPrecision precision = SpeachesPrecision.Float16) { return new[] { "start", ContainerNameOf(precision) }; }
+        public static string[] StopArguments(SpeachesPrecision precision = SpeachesPrecision.Float16) { return new[] { "stop", ContainerNameOf(precision) }; }
         /// <summary>엔진이 도는지(실패하면 Docker Desktop이 꺼져 있거나 podman machine이 멈춰 있음).</summary>
         public static string[] InfoArguments(ContainerEngine engine = ContainerEngine.Docker)
         {
             return new[] { "info", "--format", engine == ContainerEngine.Podman ? "{{.Version.Version}}" : "{{.ServerVersion}}" };
         }
         /// <summary>컨테이너 상태: 한 줄 "이름|상태"(없으면 빈 출력).</summary>
-        public static string[] PsArguments() { return new[] { "ps", "-a", "--filter", "name=^" + ContainerName + "$", "--format", "{{.Names}}|{{.State}}" }; }
-        public static string[] LogsArguments(int lines) { return new[] { "logs", "--tail", lines.ToString(System.Globalization.CultureInfo.InvariantCulture), ContainerName }; }
+        public static string[] PsArguments(SpeachesPrecision precision = SpeachesPrecision.Float16) { return new[] { "ps", "-a", "--filter", "name=^" + ContainerNameOf(precision) + "$", "--format", "{{.Names}}|{{.State}}" }; }
+        public static string[] LogsArguments(int lines, SpeachesPrecision precision = SpeachesPrecision.Float16) { return new[] { "logs", "--tail", lines.ToString(System.Globalization.CultureInfo.InvariantCulture), ContainerNameOf(precision) }; }
 
         /// <summary>[설치·시작]이 할 명령: 컨테이너가 없으면 run, 있으면(멈춤) start, 이미 실행 중이면 null.</summary>
-        public static string[] StartOrRunArguments(ContainerState state, ContainerEngine engine = ContainerEngine.Docker)
+        public static string[] StartOrRunArguments(ContainerState state, ContainerEngine engine = ContainerEngine.Docker, SpeachesPrecision precision = SpeachesPrecision.Float16)
         {
             switch (state)
             {
-                case ContainerState.Missing: return RunArguments(engine);
+                case ContainerState.Missing: return RunArguments(engine, precision);
                 case ContainerState.Running: return null;
-                default: return StartArguments();
+                default: return StartArguments(precision);
             }
         }
 
         /// <summary><see cref="PsArguments"/> 출력 → 상태.</summary>
-        public static ContainerState ParsePs(string output)
+        public static ContainerState ParsePs(string output, SpeachesPrecision precision = SpeachesPrecision.Float16)
         {
+            string name = ContainerNameOf(precision);
             foreach (var line in (output ?? "").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0))
             {
                 var p = line.Split('|');
-                if (p.Length >= 2 && p[0] == ContainerName)
+                if (p.Length >= 2 && p[0] == name)
                 {
                     string s = p[1].Trim().ToLowerInvariant();
                     return s == "running" ? ContainerState.Running
@@ -120,9 +155,9 @@ namespace FolderssVoice.Core
         }
 
         /// <summary>외부 서버 목록에 이 서버(같은 주소·모델)가 이미 있는가. 주소는 <see cref="ApiEndpoint.Normalize"/>로 맞춰 비교한다.</summary>
-        public static bool IsRegistered(IEnumerable<(string Url, string Model)> servers)
+        public static bool IsRegistered(IEnumerable<(string Url, string Model)> servers, SpeachesPrecision precision = SpeachesPrecision.Float16)
         {
-            string mine = ApiEndpoint.Normalize(BaseUrl, out _);
+            string mine = ApiEndpoint.Normalize(BaseUrlOf(precision), out _);
             return (servers ?? Enumerable.Empty<(string, string)>()).Any(s =>
             {
                 string url = ApiEndpoint.Normalize(s.Url, out _);
@@ -142,4 +177,7 @@ namespace FolderssVoice.Core
     public enum ContainerState { Missing, Stopped, Starting, Running }
 
     public enum ContainerEngine { Docker, Podman }
+
+    /// <summary>Speaches 계산 형식(컨테이너마다 하나).</summary>
+    public enum SpeachesPrecision { Float16, Int8Float16, Int8 }
 }

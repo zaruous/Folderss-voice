@@ -108,6 +108,8 @@ namespace FolderssVoice.Platform
     {
         /// <summary>쓸 엔진(<see cref="SpeachesServer.ChooseEngine"/>). <see cref="DockerInstalled"/>가 false면 의미 없음.</summary>
         public ContainerEngine Engine = ContainerEngine.Docker;
+        /// <summary>확인한 계산 형식(그 형식의 컨테이너만 본다).</summary>
+        public SpeachesPrecision Precision;
         /// <summary>docker나 podman 중 하나라도 있음.</summary>
         public bool DockerInstalled, EngineRunning, ServerResponds, ModelReady;
         public ContainerState Container = ContainerState.Missing;
@@ -117,9 +119,9 @@ namespace FolderssVoice.Platform
         /// 엔진(docker → 안 되면 podman)·컨테이너·서버(/v1/models)를 차례로 본다. 앞 단계가 안 되면 뒤는 보지 않는다.
         /// docker 엔진이 돌면 podman은 보지 않는다.
         /// </summary>
-        public static async Task<SpeachesStatus> CheckAsync(HttpClient http, CancellationToken cancel)
+        public static async Task<SpeachesStatus> CheckAsync(HttpClient http, SpeachesPrecision precision, CancellationToken cancel)
         {
-            var s = new SpeachesStatus();
+            var s = new SpeachesStatus { Precision = precision };
             var docker = await DockerCli.RunAsync(ContainerEngine.Docker, SpeachesServer.InfoArguments(ContainerEngine.Docker), TimeSpan.FromSeconds(15), cancel).ConfigureAwait(false);
             DockerResult podman = null;
             if (!docker.Ok)
@@ -136,25 +138,25 @@ namespace FolderssVoice.Platform
                 s.Problem = info.Message;
                 return s;
             }
-            var ps = await DockerCli.RunAsync(s.Engine, SpeachesServer.PsArguments(), TimeSpan.FromSeconds(15), cancel).ConfigureAwait(false);
-            s.Container = ps.Ok ? SpeachesServer.ParsePs(ps.Output) : ContainerState.Missing;
+            var ps = await DockerCli.RunAsync(s.Engine, SpeachesServer.PsArguments(precision), TimeSpan.FromSeconds(15), cancel).ConfigureAwait(false);
+            s.Container = ps.Ok ? SpeachesServer.ParsePs(ps.Output, precision) : ContainerState.Missing;
             if (s.Container != ContainerState.Running)
                 return s;
-            string models = await GetModelsAsync(http, cancel).ConfigureAwait(false);
+            string models = await GetModelsAsync(http, precision, cancel).ConfigureAwait(false);
             s.ServerResponds = models != null;
             s.ModelReady = SpeachesServer.ModelsContain(models, SpeachesServer.ModelId);
             return s;
         }
 
         /// <summary>GET /v1/models 본문(응답이 없으면 null).</summary>
-        public static async Task<string> GetModelsAsync(HttpClient http, CancellationToken cancel)
+        public static async Task<string> GetModelsAsync(HttpClient http, SpeachesPrecision precision, CancellationToken cancel)
         {
             try
             {
                 using (var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel))
                 {
                     limit.CancelAfter(TimeSpan.FromSeconds(5));
-                    using (var response = await http.GetAsync(SpeachesServer.ModelsUrl, limit.Token).ConfigureAwait(false))
+                    using (var response = await http.GetAsync(SpeachesServer.ModelsUrlOf(precision), limit.Token).ConfigureAwait(false))
                         return response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync(limit.Token).ConfigureAwait(false) : null;
                 }
             }
