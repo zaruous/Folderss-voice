@@ -36,6 +36,45 @@ namespace FolderssVoice.Core
             return (s / 3600).ToString("00") + ":" + (s / 60 % 60).ToString("00") + ":" + (s % 60).ToString("00");
         }
 
+        /// <summary><see cref="Format"/>으로 쓴 글을 다시 읽는다: (녹음 기준 초, 글). 형식이 아닌 줄은 건너뛴다.</summary>
+        public static List<(double Seconds, string Text)> Parse(string content)
+        {
+            var list = new List<(double, string)>();
+            foreach (var raw in (content ?? "").Split('\n'))
+            {
+                string line = raw.TrimEnd('\r').TrimStart('\uFEFF');
+                int close = line.IndexOf(']');
+                if (!line.StartsWith("[") || close < 0)
+                    continue;
+                var parts = line.Substring(1, close - 1).Split(':');
+                if (parts.Length != 3 || !int.TryParse(parts[0], out int h) || !int.TryParse(parts[1], out int m)
+                    || !double.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double sec))
+                    continue;
+                string text = line.Substring(close + 1).Trim();
+                if (text.Length > 0)
+                    list.Add((h * 3600 + m * 60 + sec, text));
+            }
+            list.Sort((a, b) => a.Item1.CompareTo(b.Item1));
+            return list;
+        }
+
+        /// <summary>
+        /// 녹음 중에 받아쓴 실시간 자막을 자막 표(<see cref="Transcript"/>)로: 화자 하나("실시간 자막"), 줄 끝은 다음 줄 시작(마지막은 녹음 끝, 최대 +10초).
+        /// 녹음 파일 탭이 화자별 자막(.voice.json)이 없을 때 보여 준다 — 파일로 저장하지는 않는다(고치면 그때 .voice.json이 된다).
+        /// </summary>
+        public static Transcript ToTranscript(IReadOnlyList<(double Seconds, string Text)> lines, double duration)
+        {
+            var t = new Transcript { Engine = "실시간 자막" };
+            t.Speakers.Add(new TranscriptSpeaker { Id = "live", Name = "실시간 자막" });
+            for (int i = 0; i < lines.Count; i++)
+            {
+                double start = lines[i].Seconds;
+                double end = i + 1 < lines.Count ? lines[i + 1].Seconds : Math.Min(start + 10, Math.Max(start + 0.5, duration));
+                t.Lines.Add(new TranscriptLine { Start = start, End = Math.Max(start + 0.1, end), Speaker = "live", Text = lines[i].Text });
+            }
+            return t;
+        }
+
         /// <summary>.live.txt 내용: 녹음 시각이 있는 줄만, 녹음 시각 순으로 "[00:03:21.4] 글".</summary>
         public static string Format(IEnumerable<LiveCaption> lines)
         {
@@ -47,8 +86,8 @@ namespace FolderssVoice.Core
             timed.Sort((a, b) => a.RecordingSeconds.Value.CompareTo(b.RecordingSeconds.Value));
             foreach (var c in timed)
             {
-                double s = Math.Max(0, c.RecordingSeconds.Value);
-                sb.Append('[').Append(Clock(s)).Append('.').Append((int)Math.Floor((s - Math.Floor(s)) * 10)).Append("] ").Append(c.Text).Append("\r\n");
+                long tenths = (long)Math.Floor(Math.Max(0, c.RecordingSeconds.Value) * 10 + 1e-6);     // 1.2 → 12(소수 오차로 11이 되지 않게)
+                sb.Append('[').Append(Clock(tenths / 10)).Append('.').Append(tenths % 10).Append("] ").Append(c.Text).Append("\r\n");
             }
             return sb.ToString();
         }

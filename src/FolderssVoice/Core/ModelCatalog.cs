@@ -60,24 +60,13 @@ namespace FolderssVoice.Core
             "csukuangfj/sherpa-onnx-pyannote-segmentation-3-0", "9403a6902bb58e3d5ae8c7e77c3422de279db2e0", "model.onnx",
             5992913, "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079");
 
-        /// <summary>화자 특징(3D-Speaker CAM++ zh-en, Apache-2.0). 시험한 세 모델 중 사람 수를 가장 잘 맞혔다(docs/design.md).</summary>
-        public static readonly ModelFile Embedding = new ModelFile("speaker-campplus.onnx",
-            "csukuangfj/speaker-embedding-models", "a8055d6daef723a6a4ecf4de233708575bf4994f", "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
-            28281165, "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b");
-
-        public static readonly AsrModel SenseVoice = new AsrModel
-        {
-            Key = "sensevoice",
-            DisplayName = "SenseVoice (빠르고 정확, 228MB · 라이선스 확인 필요)",
-            Kind = "sensevoice",
-            Models = new[]
-            {
-                new ModelFile("sense-voice.int8.onnx", "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17", "2365baeacb507f821a0c8120fcee3d484dba7a07", "model.int8.onnx",
-                    239233841, "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51")
-            },
-            Tokens = new ModelFile("sense-voice-tokens.txt", "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17", "2365baeacb507f821a0c8120fcee3d484dba7a07", "tokens.txt",
-                315894, "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc")
-        };
+        /// <summary>
+        /// 화자 특징(3D-Speaker ERes2NetV2, Apache-2.0). 2026-12-13 줄 단위 묶기로 바꾸며 CAM++ zh-en에서 교체 —
+        /// 다섯 모델(CAM++·WeSpeaker ResNet34/152·ERes2NetV2·TitaNet) 중 시험 대화·드라마 두 편을 모두 맞힌 문턱값 폭이 가장 넓었다(docs/design.md "줄 단위 화자 묶기").
+        /// </summary>
+        public static readonly ModelFile Embedding = new ModelFile("speaker-eres2netv2.onnx",
+            "csukuangfj/speaker-embedding-models", "7829dca2f727a909e19d85983779c16db91a8f98", "3dspeaker_speech_eres2netv2_sv_zh-cn_16k-common.onnx",
+            71441527, "eda0bf86422a9725a3523d5a1d3d75dedf340664e0ba65cfc1c7b2a78b6cf0b5");
 
         public static readonly AsrModel WhisperSmall = new AsrModel
         {
@@ -95,20 +84,85 @@ namespace FolderssVoice.Core
                 816730, "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126")
         };
 
+        private const string WhisperLargeRepo = "csukuangfj/sherpa-onnx-whisper-large-v3";
+        private const string WhisperLargeRevision = "2a6507094dd6020d939d78e3f1834a1d06267fca";
+
         /// <summary>
-        /// 기본은 Whisper small(허용적 라이선스). SenseVoice는 시험에서 더 빠르고 정확했지만 모델 라이선스가
-        /// FunASR 자체 약관(MODEL_LICENSE)이라 쓰기 전에 사용 조건을 확인해야 한다(docs/design.md).
+        /// Whisper large-v3 int8(MIT) — 이 PC CPU로 도는 가장 정확한 모델. 1.7GB이고 CPU라 느려 [자막 만들기]에만 두고 실시간 보정 목록에는 넣지 않는다.
+        /// GPU로 빠르게 돌리려면 [설치] 탭의 "이 PC 서버 (Docker · GPU)"(Speaches, faster-whisper large-v3)를 쓴다. 토큰 파일은 Whisper small과 내용이 같다(SHA-256 같음).
         /// </summary>
-        public static readonly AsrModel[] AsrModels = { WhisperSmall, SenseVoice };
+        public static readonly AsrModel WhisperLargeV3 = new AsrModel
+        {
+            Key = "whisper-large-v3",
+            DisplayName = "Whisper large-v3 (정확, 1.7GB · CPU라 느림)",
+            Kind = "whisper",
+            Models = new[]
+            {
+                new ModelFile("whisper-large-v3-encoder.int8.onnx", WhisperLargeRepo, WhisperLargeRevision, "large-v3-encoder.int8.onnx",
+                    766671985, "d531cf17248acc43e8c09b472a0877055e770877857a5332fc1304b36534ec85"),
+                new ModelFile("whisper-large-v3-decoder.int8.onnx", WhisperLargeRepo, WhisperLargeRevision, "large-v3-decoder.int8.onnx",
+                    1008265203, "ebc6bfd88e162a46cb3edee8a7e727e1dcbc65cabecb19e2573695e4d495e1af")
+            },
+            Tokens = new ModelFile("whisper-large-v3-tokens.txt", WhisperLargeRepo, WhisperLargeRevision, "large-v3-tokens.txt",
+                816730, "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126")
+        };
+
+        private const string KoreanStreamingRepo = "k2-fsa/sherpa-onnx-streaming-zipformer-korean-2024-06-16";
+        private const string KoreanStreamingRevision = "84fd200583460a3adb7f68b8dd6a740359a775ff";
+
+        /// <summary>
+        /// 받아쓰기 탭 "이 PC" 엔진: 한국어 스트리밍 Zipformer 트랜스듀서(KsponSpeech 학습, Apache-2.0, 약 142MB).
+        /// 말하는 중에 글이 나오는 진짜 스트리밍 모델이다. 인코더·조이너는 int8, 디코더는 작아서 원본(int8은 정확도가 떨어지기 쉬움).
+        /// 순서: 인코더, 디코더, 조이너, 토큰.
+        /// </summary>
+        public static readonly ModelFile[] KoreanStreaming =
+        {
+            new ModelFile("ko-streaming-encoder.int8.onnx", KoreanStreamingRepo, KoreanStreamingRevision, "encoder-epoch-99-avg-1.int8.onnx",
+                126968852, "8d0b1aa24fbedd4e3948564ab7facd151b8ce9b0c48fc987c541de2de3af5697"),
+            new ModelFile("ko-streaming-decoder.onnx", KoreanStreamingRepo, KoreanStreamingRevision, "decoder-epoch-99-avg-1.onnx",
+                11309084, "b29cfb4575141e50a30a22b2c4579934f3d4f45b83c9c8c08c3aef5a3fa7abfc"),
+            new ModelFile("ko-streaming-joiner.int8.onnx", KoreanStreamingRepo, KoreanStreamingRevision, "joiner-epoch-99-avg-1.int8.onnx",
+                2581421, "128b80a66a1f718488af8560f9d15895109b99ff3e573f0a0130e03774ef1ced"),
+            new ModelFile("ko-streaming-tokens.txt", KoreanStreamingRepo, KoreanStreamingRevision, "tokens.txt",
+                60246, "016bdf0965029263b7ad01b742366ee542ef0bef38261510e8176ff6f2e9e668")
+        };
+
+        /// <summary>
+        /// 자막 만들기에서도 한국어 스트리밍 모델을 쓸 수 있게(받아쓰기 탭과 같은 파일). 작업 프로세스가 줄마다 스트림 하나로 끝까지 넣고 결과를 읽는다.
+        /// 한국어 전용이고 문장부호를 붙인다. 필드 초기화 순서 때문에 <see cref="KoreanStreaming"/> 뒤에 둔다.
+        /// </summary>
+        public static readonly AsrModel KoreanStreamingAsr = new AsrModel
+        {
+            Key = "ko-streaming",
+            DisplayName = "한국어 스트리밍 Zipformer (한국어 전용, 142MB)",
+            Kind = "zipformer-ko",
+            Models = new[] { KoreanStreaming[0], KoreanStreaming[1], KoreanStreaming[2] },
+            Tokens = KoreanStreaming[3]
+        };
+
+        /// <summary>
+        /// 기본은 Whisper small(맨 앞 — 저장된 선택이 목록에 없으면 이것). SenseVoice는 2026-12-13 사용자 요청으로 뺐다
+        /// (안 쓰고 모델 라이선스가 FunASR 자체 약관이라 "라이선스 확인 필요" 표시가 거슬림 — 저장값 sensevoice는 기본 모델로 읽힌다).
+        /// </summary>
+        public static readonly AsrModel[] AsrModels = { WhisperSmall, WhisperLargeV3, KoreanStreamingAsr };
+
+        /// <summary>실시간 보정 모델 키(설정 liveCaption.refine): none 또는 whisper-small. 그 밖의 값(예전 sensevoice 포함)·빈 값은 whisper-small.</summary>
+        public const string RefineNone = "none";
+
+        public static string NormalizeRefineKey(string raw)
+        {
+            string r = (raw ?? "").Trim();
+            return r == RefineNone ? RefineNone : WhisperSmall.Key;
+        }
 
         public const string ApiKeyName = "api";
 
         /// <summary>외부 인식 서버 선택 항목. 화자 분리 모델만 이 PC에 필요하다.</summary>
-        public static AsrModel Api(string displayName, string url, string model, string apiKey)
+        public static AsrModel Api(string id, string displayName, string url, string model, string apiKey)
         {
             return new AsrModel
             {
-                Key = ApiKeyName,
+                Key = ApiKeyName + ":" + id,
                 DisplayName = "서버: " + displayName + " (녹음 전송)",
                 Kind = "api",
                 Models = new ModelFile[0],

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
@@ -11,7 +12,8 @@ using FolderssVoice.Core;
 namespace FolderssVoice.Platform
 {
     /// <summary>
-    /// 받아쓰기 엔진. 시작하면 [중지]까지 계속 듣고(조용해도 멈추지 않음), 확정된 글을 <see cref="Final"/>로 낸다.
+    /// Windows 음성 인식 받아쓰기 엔진(실시간 자막 'Windows 음성 인식'이 <see cref="WindowsLiveEngine"/>으로 감싸 쓴다).
+    /// 시작하면 멈출 때까지 계속 듣고(조용해도 멈추지 않음), 확정된 글을 <see cref="Final"/>로 낸다.
     /// 이벤트는 백그라운드 스레드에서 온다(화면은 Dispatcher로 넘길 것). 처리기 예외는 엔진이 삼킨다.
     /// </summary>
     internal interface IDictationEngine : IDisposable
@@ -176,71 +178,6 @@ namespace FolderssVoice.Platform
         {
             try { return "0x" + p.ExitCode.ToString("X"); } catch (Exception) { return "?"; }
         }
-
-        private static void Raise(Action a)
-        {
-            try { a(); } catch (Exception) { }
-        }
-    }
-
-    /// <summary>
-    /// 사내 인식 서버(OpenAI 호환)로 받아쓰기. 마이크를 직접 열고 실시간 자막과 같은 경로(<see cref="LiveCaptioner"/>)로
-    /// 말 구간마다 보낸다. 말하는 중 추측 글은 없고, 말이 끝나면(0.8초 쉼) 서버 응답만큼 늦게 나온다.
-    /// </summary>
-    internal sealed class ServerDictationEngine : IDictationEngine
-    {
-        private readonly string _deviceId, _url, _model, _apiKey;
-        private readonly int _contextCaptions;
-        private readonly HttpClient _http;
-        private MicCapture _capture;
-        private LiveCaptioner _live;
-
-        public ServerDictationEngine(HttpClient http, string deviceId, string url, string model, string apiKey, int contextCaptions)
-        {
-            _http = http;
-            _deviceId = deviceId;
-            _url = url;
-            _model = model;
-            _apiKey = apiKey;
-            _contextCaptions = contextCaptions;
-        }
-
-        public event Action<string> Partial { add { } remove { } }
-        public event Action<string> Final;
-        public event Action<string, string, bool> Problem;
-        public event Action<string> State;
-
-        public void Start()
-        {
-            var capture = new MicCapture(_deviceId);
-            try
-            {
-                var live = new LiveCaptioner(capture.SampleRate, new OpenAiTranscriber(_http, _url, _model, "ko", _apiKey), contextCaptions: _contextCaptions);
-                live.Caption += c => Raise(() => Final?.Invoke(c.Text));
-                live.Problem += (message, fatal) => Raise(() => Problem?.Invoke(DictationMessage.CodeOther, message, fatal));
-                capture.Samples += (samples, count) => live.Push(samples, count);
-                capture.Faulted += ex => Raise(() => Problem?.Invoke(DictationMessage.CodeMicrophone, "마이크가 멈췄습니다: " + ex.Message, true));
-                capture.Start();
-                _live = live;
-                _capture = capture;
-                Raise(() => State?.Invoke("듣는 중 → " + live.Target));
-            }
-            catch
-            {
-                capture.Dispose();
-                throw;
-            }
-        }
-
-        public void Stop()
-        {
-            var capture = Interlocked.Exchange(ref _capture, null);
-            capture?.Dispose();
-            var live = Interlocked.Exchange(ref _live, null);
-            live?.Dispose();
-        }
-
-        public void Dispose() { Stop(); }
 
         private static void Raise(Action a)
         {

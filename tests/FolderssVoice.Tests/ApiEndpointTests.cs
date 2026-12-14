@@ -42,7 +42,8 @@ namespace FolderssVoice.Tests
         [Fact]
         public void ApiChoice_NeedsOnlyDiarizationModels()
         {
-            var api = ModelCatalog.Api("사내 Whisper", "http://s/v1/audio/transcriptions", " ", null);
+            var api = ModelCatalog.Api("s1", "사내 Whisper", "http://s/v1/audio/transcriptions", " ", null);
+            Assert.Equal("api:s1", api.Key);
             Assert.True(api.IsApi);
             Assert.Equal("whisper-1", api.ApiModel);
             Assert.Equal(new[] { ModelCatalog.Segmentation, ModelCatalog.Embedding }, ModelCatalog.Required(api));
