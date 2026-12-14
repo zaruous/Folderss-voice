@@ -399,6 +399,12 @@ namespace FolderssVoice
             foreach (var b in new[] { _dockerStart, _dockerStop, _dockerRegister, _dockerCheck })
                 buttons.Children.Add(b);
             panel.Children.Add(buttons);
+            var prompt = new Button { Content = "LLM 설치 도움 프롬프트 복사", Padding = UiKit.ButtonPadding, Height = UiKit.ButtonHeight, Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
+                ToolTip = "Docker·Podman 설치, GPU, 프록시 준비를 ChatGPT·Claude 등에게 물을 프롬프트를 복사합니다(앱은 아무것도 실행하지 않음).\n"
+                    + "이 PC 상태·GPU·Windows 프록시 주소·마지막 오류와 앱이 만들 컨테이너 명령이 들어 있습니다 — 외부 서비스에 붙여 넣어도 되는지 회사 정책을 확인하세요." };
+            AutomationProperties.SetAutomationId(prompt, "InstallCopySetupPrompt");
+            prompt.Click += (o, e) => CopySetupPrompt();
+            panel.Children.Add(prompt);
             _dockerResult = Note("");
             _dockerResult.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
             AutomationProperties.SetAutomationId(_dockerResult, "InstallDockerResult");
@@ -594,6 +600,33 @@ namespace FolderssVoice
                 _dockerWork = null;
                 UpdateDockerButtons();
                 CheckDocker();
+            }
+        }
+
+        /// <summary>[LLM 설치 도움 프롬프트 복사]: 지금 상태로 프롬프트를 만들어 클립보드에 넣는다.</summary>
+        private void CopySetupPrompt()
+        {
+            var s = _dockerStatus;
+            string text = SpeachesServer.SetupPrompt(new SetupPromptInput
+            {
+                Engine = s != null && s.DockerInstalled ? s.Engine : (ContainerEngine?)null,
+                EngineRunning = s != null && s.EngineRunning,
+                StateLine = _dockerState?.Text,
+                LastError = _dockerResult?.Text,
+                GpuName = _pcSpec?.GpuName,
+                GpuMemory = _pcSpec?.GpuMemory,
+                Precision = SelectedPrecision,
+                SystemProxy = ProxyHttp.SystemProxyFor(HuggingFace)
+            });
+            try
+            {
+                Clipboard.SetText(text);
+                _dockerResult.Text = "프롬프트를 복사했습니다 — ChatGPT·Claude 등에 붙여 넣으세요(이 PC 상태·GPU·프록시 주소가 들어 있음).";
+            }
+            catch (Exception ex)
+            {
+                // 다른 프로그램이 클립보드를 잡고 있으면 실패한다
+                _dockerResult.Text = "클립보드에 복사하지 못했습니다: " + ex.Message;
             }
         }
 

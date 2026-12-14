@@ -365,6 +365,41 @@ namespace FolderssVoice.Tests
             Assert.DoesNotContain(SpeachesServer.RunArguments(ContainerEngine.Docker, SpeachesPrecision.Int8, null), a => a.Contains("PROXY"));
         }
 
+        private static SetupPromptInput PromptInput(ContainerEngine? engine, string proxy = null)
+        {
+            return new SetupPromptInput
+            {
+                Engine = engine, EngineRunning = false, StateLine = "Docker: 엔진 꺼짐", LastError = "docker run 실패: pull access denied",
+                GpuName = "NVIDIA GeForce RTX 4050 Laptop GPU", GpuMemory = 5800L * SpecCheck.MB,
+                Precision = SpeachesPrecision.Int8Float16, SystemProxy = proxy == null ? null : new Uri(proxy)
+            };
+        }
+
+        [Fact]
+        public void SetupPrompt_HasExactAppCommandAndProxy()
+        {
+            string prompt = SpeachesServer.SetupPrompt(PromptInput(ContainerEngine.Docker, "http://127.0.0.1:3128"));
+            // 앱이 실행할 명령과 같아야 한다(이름·포트·환경 변수를 LLM이 바꾸면 앱이 못 찾음)
+            Assert.Contains("docker " + string.Join(" ", SpeachesServer.RunArguments(ContainerEngine.Docker, SpeachesPrecision.Int8Float16, "http://host.docker.internal:3128")), prompt);
+            Assert.Contains("http://127.0.0.1:3128", prompt);                   // Windows 프록시 원래 주소
+            Assert.Contains("Resources > Proxies", prompt);                   // 이미지 받기 프록시는 Docker Desktop 설정
+            Assert.Contains("RTX 4050", prompt);
+            Assert.Contains("pull access denied", prompt);                    // 마지막 오류
+            Assert.Contains("prune", prompt);                                 // 지우는 명령 금지 규칙
+            Assert.DoesNotContain("podman run", prompt);
+        }
+
+        [Fact]
+        public void SetupPrompt_NoEngine_BothCommands_NoProxy()
+        {
+            string prompt = SpeachesServer.SetupPrompt(PromptInput(null));
+            Assert.Contains("docker " + string.Join(" ", SpeachesServer.RunArguments(ContainerEngine.Docker, SpeachesPrecision.Int8Float16)), prompt);
+            Assert.Contains("podman " + string.Join(" ", SpeachesServer.RunArguments(ContainerEngine.Podman, SpeachesPrecision.Int8Float16)), prompt);
+            Assert.Contains("nvidia-ctk cdi generate", prompt);               // Podman GPU 준비
+            Assert.Contains("직접 연결", prompt);
+            Assert.DoesNotContain("HTTP_PROXY=", prompt);
+        }
+
         [Theory]
         // docker 설치·실행, docker 설치, podman 설치·실행, podman 설치 → 고를 엔진(null: 둘 다 없음)
         [InlineData(true, true, true, true, ContainerEngine.Docker)]     // 둘 다 돌면 Docker

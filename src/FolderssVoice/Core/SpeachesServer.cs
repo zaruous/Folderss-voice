@@ -180,6 +180,65 @@ namespace FolderssVoice.Core
             });
         }
 
+        /// <summary>
+        /// 사용자가 LLM(ChatGPT·Claude 등)에 붙여 넣을 설치 도움 프롬프트. 앱은 아무것도 실행하지 않는다.
+        /// 컨테이너 명령은 앱이 쓰는 <see cref="RunArguments"/>와 같게 넣어, LLM이 이름·포트·환경 변수를 바꾸지 않게 한다.
+        /// 엔진을 모르면(설치 안 됨) Docker·Podman 명령을 둘 다 넣는다.
+        /// </summary>
+        public static string SetupPrompt(SetupPromptInput i)
+        {
+            i = i ?? new SetupPromptInput();
+            var engines = i.Engine.HasValue ? new[] { i.Engine.Value } : new[] { ContainerEngine.Docker, ContainerEngine.Podman };
+            string compute = ComputeTypeOf(i.Precision) ?? "float16";
+            var b = new System.Text.StringBuilder();
+            b.AppendLine("Windows PC에서 Whisper large-v3 GPU 서버(Speaches 컨테이너)를 쓸 수 있게 준비하는 것을 단계별로 도와주세요.");
+            b.AppendLine("명령은 제가 직접 PowerShell에서 실행합니다. 한 번에 한 단계씩, 실행할 명령과 그 명령이 하는 일을 알려 주고, 제가 결과를 붙여 넣으면 확인한 뒤 다음 단계로 가 주세요.");
+            b.AppendLine();
+            b.AppendLine("## 이 PC 상태 (Folderss Voice 앱이 확인한 것)");
+            b.AppendLine("- 컨테이너 엔진: " + (i.Engine.HasValue ? DisplayName(i.Engine.Value) + (i.EngineRunning ? " (엔진 실행 중)" : " (설치됨, 엔진 꺼짐)") : "Docker·Podman 모두 찾지 못함(PATH에 docker·podman 명령 없음)"));
+            if (!string.IsNullOrWhiteSpace(i.StateLine))
+                b.AppendLine("- 앱 상태 줄: " + i.StateLine.Trim());
+            if (!string.IsNullOrWhiteSpace(i.LastError))
+                b.AppendLine("- 마지막 결과/오류: " + i.LastError.Trim());
+            b.AppendLine("- GPU: " + (string.IsNullOrWhiteSpace(i.GpuName) ? "모름" : i.GpuName.Trim()) + (i.GpuMemory.HasValue ? ", 전용 메모리 " + SpecCheck.Size(i.GpuMemory.Value) : ""));
+            b.AppendLine("- 계산 형식: " + compute + " (컨테이너 " + ContainerNameOf(i.Precision) + ", 127.0.0.1:" + PortOf(i.Precision) + ")");
+            if (i.SystemProxy == null)
+                b.AppendLine("- 프록시: Windows 프록시 없음(직접 연결)");
+            else
+            {
+                b.AppendLine("- 프록시: Windows 프록시 " + i.SystemProxy.GetLeftPart(UriPartial.Authority) + " (huggingface.co 기준)");
+                foreach (var e in engines)
+                    b.AppendLine("  - " + DisplayName(e) + " 컨테이너 안에서는 " + ContainerProxyUrl(i.SystemProxy, e) + "로 씀");
+            }
+            b.AppendLine();
+            b.AppendLine("## 목표 (끝나면 앱에서 [상태 확인] → [설치·시작]을 누릅니다)");
+            b.AppendLine("1. " + (engines.Length == 1 ? Command(engines[0]) + " info" : "docker info 또는 podman info") + "가 성공한다(엔진 실행 중).");
+            b.AppendLine("2. 컨테이너에서 NVIDIA GPU가 보인다(nvidia-smi).");
+            b.AppendLine("3. 아래 이미지(" + Image + ", 약 8.6GB)를 받을 수 있다(프록시 포함).");
+            b.AppendLine();
+            b.AppendLine("## 앱이 만들 컨테이너 — 바꾸지 마세요");
+            b.AppendLine("앱의 [설치·시작]이 아래 명령으로 컨테이너를 만들고 large-v3 모델(약 3GB)을 받습니다. 저는 이 명령이 성공하도록 준비만 하면 됩니다.");
+            b.AppendLine("직접 실행해야 한다면 이름·포트·환경 변수를 바꾸지 마세요(앱이 이 이름과 포트로 찾습니다).");
+            foreach (var e in engines)
+            {
+                b.AppendLine("```");
+                b.AppendLine(Command(e) + " " + string.Join(" ", RunArguments(e, i.Precision, ContainerProxyUrl(i.SystemProxy, e))));
+                b.AppendLine("```");
+            }
+            b.AppendLine();
+            b.AppendLine("## 지켜 주세요");
+            b.AppendLine("- 기존 컨테이너·이미지·볼륨(" + Volume + ")을 지우는 명령(rm, rmi, prune, volume rm, system prune)은 쓰지 마세요. 꼭 필요하면 이유를 말하고 제 확인을 받으세요.");
+            b.AppendLine("- 관리자 권한이 필요하거나 시스템 설정(프록시, 레지스트리, WSL, 드라이버)을 바꾸는 명령은 실행 전에 무엇이 바뀌는지 설명하세요.");
+            b.AppendLine("- 모르는 것은 추측하지 말고 확인 명령을 먼저 주세요. 버전마다 다른 내용은 공식 문서 기준으로 알려 주세요.");
+            if (engines.Contains(ContainerEngine.Podman))
+                b.AppendLine("- Podman의 GPU는 --gpus가 아니라 CDI(--device nvidia.com/gpu=all)입니다. podman machine 안에 nvidia-container-toolkit 설치와 nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml이 필요합니다.");
+            b.AppendLine("- 프록시: 이미지 받기는 " + string.Join(", ", engines.Select(e => e == ContainerEngine.Podman
+                ? "Podman이면 podman machine의 프록시(HTTPS_PROXY 환경 변수 설정 후 podman machine stop·start)"
+                : "Docker면 Docker Desktop 설정 > Resources > Proxies")) + "를 따릅니다. 모델 받기는 앱이 컨테이너에 HTTP_PROXY·HTTPS_PROXY를 넣습니다.");
+            b.AppendLine("- 프록시가 로그인(인증)을 요구하거나 SSL 검사(사내 인증서)를 하는지 먼저 저에게 물어봐 주세요. 그 경우 컨테이너 안 모델 받기가 실패할 수 있어 방법을 따로 찾아야 합니다.");
+            return b.ToString();
+        }
+
         /// <summary>로그 출력의 마지막 비어 있지 않은 줄(진행 표시용, 너무 길면 자름).</summary>
         public static string LastLine(string output, int max = 160)
         {
@@ -191,6 +250,19 @@ namespace FolderssVoice.Core
     public enum ContainerState { Missing, Stopped, Starting, Running }
 
     public enum ContainerEngine { Docker, Podman }
+
+    /// <summary><see cref="SpeachesServer.SetupPrompt"/>에 넣을 이 PC 상태.</summary>
+    public sealed class SetupPromptInput
+    {
+        /// <summary>감지한 엔진. null이면 Docker·Podman 모두 못 찾음.</summary>
+        public ContainerEngine? Engine;
+        public bool EngineRunning;
+        public string StateLine, LastError, GpuName;
+        public long? GpuMemory;
+        public SpeachesPrecision Precision;
+        /// <summary>Windows 프록시(huggingface.co 기준). null이면 직접 연결.</summary>
+        public Uri SystemProxy;
+    }
 
     /// <summary>Speaches 계산 형식(컨테이너마다 하나).</summary>
     public enum SpeachesPrecision { Float16, Int8Float16, Int8 }

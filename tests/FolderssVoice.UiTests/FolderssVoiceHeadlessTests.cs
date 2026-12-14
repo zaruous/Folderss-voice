@@ -625,6 +625,7 @@ namespace FolderssVoice.UiTests
                     Assert.NotNull(Ui.ById<TextBlock>(window, "InstallDockerState"));
                     Assert.NotNull(Ui.ById<Button>(window, "InstallDockerRegister"));
                     Assert.Equal(3, Ui.ById<ComboBox>(window, "InstallServerPrecision").Items.Count);     // float16 · int8_float16 · int8
+                    Assert.NotNull(Ui.ById<Button>(window, "InstallCopySetupPrompt"));
                     Assert.DoesNotContain("(측정)", Ui.ById<TextBlock>(window, "InstallFit3").Text);
                 });
 
