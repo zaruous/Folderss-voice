@@ -15,8 +15,8 @@ using FolderssVoice.Platform;
 namespace FolderssVoice
 {
     /// <summary>
-    /// 설정 > 녹음기 > [설치] 탭: 이 PC 모델(설치 상태·사양 판정·[성능 측정]·[받기])과 "이 PC 서버 (Docker · GPU)"(Speaches).
-    /// 판정 기준은 <see cref="SpecCheck"/>, 측정은 작업 프로세스 <c>bench</c>(<see cref="BenchmarkJob"/>), docker는 <see cref="DockerCli"/>.
+    /// 설정 > 녹음기 > [설치] 탭: 이 PC 모델(설치 상태·사양 판정·[성능 측정]·[받기])과 "이 PC 서버 (Docker/Podman · GPU)"(Speaches).
+    /// 판정 기준은 <see cref="SpecCheck"/>, 측정은 작업 프로세스 <c>bench</c>(<see cref="BenchmarkJob"/>), docker·podman은 <see cref="DockerCli"/>.
     /// </summary>
     internal sealed partial class ApiSettingsPage
     {
@@ -323,7 +323,7 @@ namespace FolderssVoice
             }
         }
 
-        // ───────────── 이 PC 서버 (Docker · GPU) ─────────────
+        // ───────────── 이 PC 서버 (Docker/Podman · GPU) ─────────────
 
         private TextBlock _dockerState, _serverGpu, _dockerResult;
         private Ellipse _serverGpuDot;
@@ -334,12 +334,14 @@ namespace FolderssVoice
 
         private void BuildDockerServer(Panel panel)
         {
-            var title = new TextBlock { Text = "이 PC 서버 (Docker · GPU)", FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 18, 0, 6) };
+            var title = new TextBlock { Text = "이 PC 서버 (Docker/Podman · GPU)", FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 18, 0, 6) };
             title.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryText");
             panel.Children.Add(title);
-            panel.Children.Add(Note("Whisper large-v3를 GPU로 돌리는 Docker 서버 — 소리는 이 PC 밖으로 안 나갑니다.",
-                "Speaches(faster-whisper) 컨테이너를 127.0.0.1에만 엽니다. Docker Desktop과 NVIDIA GPU(전용 메모리 6GB 이상 권장) 필요.\n"
-                + "위 'Whisper large-v3' 행(이 PC 모델)은 Docker 없이 CPU로 돌아 느리고(녹음 길이와 비슷) 자막 만들기에만 씁니다.\n"
+            panel.Children.Add(Note("Whisper large-v3를 GPU로 돌리는 컨테이너 서버(Docker 또는 Podman) — 소리는 이 PC 밖으로 안 나갑니다.",
+                "Speaches(faster-whisper) 컨테이너를 127.0.0.1에만 엽니다. Docker Desktop 또는 Podman(podman machine)과 NVIDIA GPU(전용 메모리 6GB 이상 권장) 필요.\n"
+                + "둘 다 있으면 엔진이 켜져 있는 쪽, 둘 다 켜져 있으면 Docker를 씁니다.\n"
+                + "Podman은 GPU를 CDI(nvidia.com/gpu=all)로 붙이므로 podman machine 안에 nvidia-container-toolkit과 CDI 명세가 있어야 합니다.\n"
+                + "위 'Whisper large-v3' 행(이 PC 모델)은 컨테이너 없이 CPU로 돌아 느리고(녹음 길이와 비슷) 자막 만들기에만 씁니다.\n"
                 + "[외부 서버에 등록]하면 자막 만들기·실시간 자막 엔진에서 '서버: " + SpeachesServer.ServerName + "'으로 고릅니다."));
             var gpuRow = new DockPanel { Margin = new Thickness(0, 6, 0, 2), Background = Brushes.Transparent };
             _serverGpuDot = new Ellipse { Width = 9, Height = 9, Margin = new Thickness(0, 4, 6, 0), VerticalAlignment = VerticalAlignment.Top };
@@ -417,18 +419,20 @@ namespace FolderssVoice
             _dockerCheck.IsEnabled = !busy && _dockerChecking == null;
         }
 
-        /// <summary>Docker 상태 한 줄과 툴팁(할 일·자세한 이유).</summary>
+        /// <summary>Docker/Podman 상태 한 줄과 툴팁(할 일·자세한 이유).</summary>
         private static string DescribeDocker(SpeachesStatus s, bool registered, out string tip)
         {
             if (!s.DockerInstalled)
             {
-                tip = "https://www.docker.com/products/docker-desktop/ — 자동으로 설치하지 않습니다.";
-                return "Docker: 설치 안 됨 — Docker Desktop을 설치하세요.";
+                tip = "https://www.docker.com/products/docker-desktop/ 또는 https://podman.io/ — 자동으로 설치하지 않습니다.";
+                return "Docker/Podman: 설치 안 됨 — Docker Desktop 또는 Podman을 설치하세요.";
             }
+            string name = SpeachesServer.DisplayName(s.Engine);
             if (!s.EngineRunning)
             {
-                tip = "Docker Desktop을 실행한 뒤 [상태 확인]을 누르세요." + (string.IsNullOrEmpty(s.Problem) ? "" : "\n" + s.Problem);
-                return "Docker: 엔진 꺼짐 — Docker Desktop 실행 후 [상태 확인].";
+                string how = s.Engine == ContainerEngine.Podman ? "podman machine start(또는 Podman Desktop)로 machine을 켠" : "Docker Desktop을 실행한";
+                tip = how + " 뒤 [상태 확인]을 누르세요." + (string.IsNullOrEmpty(s.Problem) ? "" : "\n" + s.Problem);
+                return name + ": 엔진 꺼짐 — " + (s.Engine == ContainerEngine.Podman ? "podman machine start" : "Docker Desktop 실행") + " 후 [상태 확인].";
             }
             string container = s.Container == ContainerState.Missing ? "컨테이너 없음"
                 : s.Container == ContainerState.Stopped ? "컨테이너 멈춤"
@@ -441,7 +445,7 @@ namespace FolderssVoice
                 : s.Container == ContainerState.Running && !s.ServerResponds ? "막 시작했으면 잠시 뒤 [상태 확인]을 누르세요."
                 : s.Container == ContainerState.Running && !s.ModelReady ? "[설치·시작]으로 large-v3 모델을 받습니다."
                 : registered ? null : "[외부 서버에 등록]하면 받아쓰기에서 고를 수 있습니다.";
-            return "Docker: " + container + server + " · " + (registered ? "외부 서버에 등록됨" : "등록 안 됨");
+            return name + ": " + container + server + " · " + (registered ? "외부 서버에 등록됨" : "등록 안 됨");
         }
 
         private void ShowDockerState(bool registered)
@@ -464,7 +468,7 @@ namespace FolderssVoice
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
-                _dockerState.Text = "Docker 상태를 확인하지 못했습니다: " + ex.Message;
+                _dockerState.Text = "Docker/Podman 상태를 확인하지 못했습니다: " + ex.Message;
                 _dockerState.ToolTip = null;
             }
             finally
@@ -483,15 +487,17 @@ namespace FolderssVoice
             }));
         }
 
-        /// <summary>[설치·시작]: 확인 → 없으면 docker run, 멈춰 있으면 docker start → 서버 응답 기다림 → 모델이 없으면 POST로 받기.</summary>
+        /// <summary>[설치·시작]: 확인 → 없으면 run, 멈춰 있으면 start(docker 또는 podman) → 서버 응답 기다림 → 모델이 없으면 POST로 받기.</summary>
         private async void StartDockerServer()
         {
             var s = _dockerStatus;
             if (s == null || !s.EngineRunning)
                 return;
             bool create = s.Container == ContainerState.Missing;
+            var engine = s.Engine;
+            string command = SpeachesServer.Command(engine);
             string detail = create
-                ? "Docker 이미지(" + SpeachesServer.Image + ")와 large-v3 모델을 받습니다(" + SpeachesServer.DownloadSizeText + "). 컨테이너는 127.0.0.1:" + SpeachesServer.Port + "에만 열고 GPU 전체를 씁니다. PC를 켜면 다시 시작합니다(unless-stopped)."
+                ? SpeachesServer.DisplayName(engine) + " 이미지(" + SpeachesServer.Image + ")와 large-v3 모델을 받습니다(" + SpeachesServer.DownloadSizeText + "). 컨테이너는 127.0.0.1:" + SpeachesServer.Port + "에만 열고 GPU 전체를 씁니다. PC를 켜면 다시 시작합니다(unless-stopped)."
                 : "멈춰 있는 컨테이너 '" + SpeachesServer.ContainerName + "'를 시작하고, large-v3 모델이 없으면 받습니다(약 3GB).";
             if (!ConfirmDialog.Show(Window.GetWindow(_dockerStart), "이 PC 서버 설치·시작", create ? "Whisper large-v3 GPU 서버를 설치하고 시작할까요?" : "Whisper large-v3 GPU 서버를 시작할까요?", detail, create ? "설치·시작" : "시작"))
                 return;
@@ -499,13 +505,14 @@ namespace FolderssVoice
             UpdateDockerButtons();
             try
             {
-                var args = SpeachesServer.StartOrRunArguments(s.Container);
+                var args = SpeachesServer.StartOrRunArguments(s.Container, engine);
                 if (args != null)
                 {
                     _dockerResult.Text = create ? "이미지 받고 컨테이너 만드는 중…(수 분~수십 분)" : "컨테이너 시작 중…";
-                    var r = await DockerCli.RunAsync(args, TimeSpan.FromMinutes(90), cts.Token, line => ShowDockerLine(cts, line));
+                    var r = await DockerCli.RunAsync(engine, args, TimeSpan.FromMinutes(90), cts.Token, line => ShowDockerLine(cts, line));
                     if (!r.Ok)
-                        throw new InvalidOperationException("docker " + args[0] + " 실패: " + r.Message);
+                        throw new InvalidOperationException(command + " " + args[0] + " 실패: " + r.Message
+                            + (engine == ContainerEngine.Podman && create ? " — Podman GPU는 podman machine 안에 nvidia-container-toolkit 설치와 CDI 명세(nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml)가 필요합니다." : ""));
                 }
                 // 서버가 응답할 때까지(최대 10분) — 로그 마지막 줄을 보인다
                 string models = null;
@@ -513,8 +520,8 @@ namespace FolderssVoice
                 while ((models = await SpeachesStatus.GetModelsAsync(DockerHttp, cts.Token)) == null)
                 {
                     if (DateTime.UtcNow > until)
-                        throw new TimeoutException("10분 안에 서버가 응답하지 않습니다 — docker logs " + SpeachesServer.ContainerName + "로 확인하세요.");
-                    var log = await DockerCli.RunAsync(SpeachesServer.LogsArguments(1), TimeSpan.FromSeconds(10), cts.Token);
+                        throw new TimeoutException("10분 안에 서버가 응답하지 않습니다 — " + command + " logs " + SpeachesServer.ContainerName + "로 확인하세요.");
+                    var log = await DockerCli.RunAsync(engine, SpeachesServer.LogsArguments(1), TimeSpan.FromSeconds(10), cts.Token);
                     _dockerResult.Text = "서버 시작 기다리는 중… " + SpeachesServer.LastLine(log.Output + log.Error);
                     await Task.Delay(3000, cts.Token);
                 }
@@ -527,7 +534,7 @@ namespace FolderssVoice
                         await Task.WhenAny(post, Task.Delay(3000, cts.Token));
                         if (post.IsCompleted)
                             break;
-                        var log = await DockerCli.RunAsync(SpeachesServer.LogsArguments(1), TimeSpan.FromSeconds(10), cts.Token);
+                        var log = await DockerCli.RunAsync(engine, SpeachesServer.LogsArguments(1), TimeSpan.FromSeconds(10), cts.Token);
                         _dockerResult.Text = "large-v3 모델 받는 중… " + SpeachesServer.LastLine(log.Output + log.Error);
                     }
                     using (var response = await post)
@@ -554,12 +561,15 @@ namespace FolderssVoice
 
         private async void StopDockerServer()
         {
+            var s = _dockerStatus;
+            if (s == null || !s.EngineRunning)
+                return;
             var cts = _dockerWork = new CancellationTokenSource();
             UpdateDockerButtons();
             _dockerResult.Text = "컨테이너 멈추는 중…";
             try
             {
-                var r = await DockerCli.RunAsync(SpeachesServer.StopArguments(), TimeSpan.FromMinutes(2), cts.Token);
+                var r = await DockerCli.RunAsync(s.Engine, SpeachesServer.StopArguments(), TimeSpan.FromMinutes(2), cts.Token);
                 _dockerResult.Text = r.Ok ? "멈췄습니다(컨테이너·이미지·모델은 그대로)." : "멈추지 못했습니다: " + r.Message;
             }
             catch (OperationCanceledException)

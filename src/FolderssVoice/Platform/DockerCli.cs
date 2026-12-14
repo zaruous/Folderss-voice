@@ -10,9 +10,10 @@ using FolderssVoice.Core;
 
 namespace FolderssVoice.Platform
 {
-    /// <summary>docker 명령 한 번의 결과. <see cref="NotFound"/>: docker 명령이 없음(Docker Desktop 미설치).</summary>
+    /// <summary>docker·podman 명령 한 번의 결과. <see cref="NotFound"/>: 그 명령이 없음(미설치).</summary>
     internal sealed class DockerResult
     {
+        public string Command = "docker";
         public int ExitCode;
         public string Output = "", Error = "";
         public bool NotFound, TimedOut;
@@ -22,7 +23,7 @@ namespace FolderssVoice.Platform
         {
             get
             {
-                if (NotFound) return "docker 명령이 없습니다.";
+                if (NotFound) return Command + " 명령이 없습니다.";
                 if (TimedOut) return "시간 안에 끝나지 않았습니다.";
                 string e = SpeachesServer.LastLine(Error);
                 return e.Length > 0 ? e : SpeachesServer.LastLine(Output);
@@ -31,14 +32,15 @@ namespace FolderssVoice.Platform
     }
 
     /// <summary>
-    /// docker 명령 실행(창 없이, UTF-8 출력, 제한 시간, 취소 시 프로세스 종료). 화면이 멈추지 않게 모두 비동기.
+    /// docker·podman 명령 실행(창 없이, UTF-8 출력, 제한 시간, 취소 시 프로세스 종료). 화면이 멈추지 않게 모두 비동기.
     /// </summary>
     internal static class DockerCli
     {
         /// <param name="line">출력 줄마다(표준 출력·오류 모두, 다른 스레드에서 온다) — 진행 표시용. null이면 안 부른다.</param>
-        public static async Task<DockerResult> RunAsync(IReadOnlyList<string> args, TimeSpan timeout, CancellationToken cancel, Action<string> line = null)
+        public static async Task<DockerResult> RunAsync(ContainerEngine engine, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken cancel, Action<string> line = null)
         {
-            var info = new ProcessStartInfo("docker")
+            string command = SpeachesServer.Command(engine);
+            var info = new ProcessStartInfo(command)
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -49,7 +51,7 @@ namespace FolderssVoice.Platform
             };
             foreach (var a in args)
                 info.ArgumentList.Add(a);
-            var result = new DockerResult();
+            var result = new DockerResult { Command = command };
             var output = new StringBuilder();
             var error = new StringBuilder();
             using (var p = new Process { StartInfo = info })
@@ -101,28 +103,40 @@ namespace FolderssVoice.Platform
         }
     }
 
-    /// <summary>"이 PC 서버 (Docker · GPU)" 상태 한 번 확인한 결과.</summary>
+    /// <summary>"이 PC 서버 (Docker/Podman · GPU)" 상태 한 번 확인한 결과.</summary>
     internal sealed class SpeachesStatus
     {
+        /// <summary>쓸 엔진(<see cref="SpeachesServer.ChooseEngine"/>). <see cref="DockerInstalled"/>가 false면 의미 없음.</summary>
+        public ContainerEngine Engine = ContainerEngine.Docker;
+        /// <summary>docker나 podman 중 하나라도 있음.</summary>
         public bool DockerInstalled, EngineRunning, ServerResponds, ModelReady;
         public ContainerState Container = ContainerState.Missing;
         public string Problem;
 
-        /// <summary>docker 명령·엔진·컨테이너·서버(/v1/models)를 차례로 본다. 앞 단계가 안 되면 뒤는 보지 않는다.</summary>
+        /// <summary>
+        /// 엔진(docker → 안 되면 podman)·컨테이너·서버(/v1/models)를 차례로 본다. 앞 단계가 안 되면 뒤는 보지 않는다.
+        /// docker 엔진이 돌면 podman은 보지 않는다.
+        /// </summary>
         public static async Task<SpeachesStatus> CheckAsync(HttpClient http, CancellationToken cancel)
         {
             var s = new SpeachesStatus();
-            var info = await DockerCli.RunAsync(SpeachesServer.InfoArguments(), TimeSpan.FromSeconds(15), cancel).ConfigureAwait(false);
-            s.DockerInstalled = !info.NotFound;
+            var docker = await DockerCli.RunAsync(ContainerEngine.Docker, SpeachesServer.InfoArguments(ContainerEngine.Docker), TimeSpan.FromSeconds(15), cancel).ConfigureAwait(false);
+            DockerResult podman = null;
+            if (!docker.Ok)
+                podman = await DockerCli.RunAsync(ContainerEngine.Podman, SpeachesServer.InfoArguments(ContainerEngine.Podman), TimeSpan.FromSeconds(15), cancel).ConfigureAwait(false);
+            var engine = SpeachesServer.ChooseEngine(!docker.NotFound, docker.Ok, podman != null && !podman.NotFound, podman != null && podman.Ok);
+            s.DockerInstalled = engine != null;
             if (!s.DockerInstalled)
                 return s;
+            s.Engine = engine.Value;
+            var info = s.Engine == ContainerEngine.Podman ? podman : docker;
             s.EngineRunning = info.Ok;
             if (!s.EngineRunning)
             {
                 s.Problem = info.Message;
                 return s;
             }
-            var ps = await DockerCli.RunAsync(SpeachesServer.PsArguments(), TimeSpan.FromSeconds(15), cancel).ConfigureAwait(false);
+            var ps = await DockerCli.RunAsync(s.Engine, SpeachesServer.PsArguments(), TimeSpan.FromSeconds(15), cancel).ConfigureAwait(false);
             s.Container = ps.Ok ? SpeachesServer.ParsePs(ps.Output) : ContainerState.Missing;
             if (s.Container != ContainerState.Running)
                 return s;

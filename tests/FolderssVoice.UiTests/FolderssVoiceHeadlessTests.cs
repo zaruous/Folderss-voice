@@ -636,7 +636,7 @@ namespace FolderssVoice.UiTests
                 ui.Run(() => Ui.Click(Ui.ById<Button>(window, "InstallRefresh")));
                 await ui.WaitUntil(() => Ui.ById<TextBlock>(window, "InstallFit3").Text == "적합 (측정)", Wait, "측정값 적합");
                 // Docker 상태 확인(읽기만: docker info·ps, GET /v1/models)이 끝나면 "확인 중…"이 아닌 글. 이 PC에 Docker가 없어도 통과한다
-                await ui.WaitUntil(() => Ui.ById<TextBlock>(window, "InstallDockerState").Text.StartsWith("Docker", StringComparison.Ordinal), TimeSpan.FromSeconds(40), "Docker 상태");
+                await ui.WaitUntil(() => (Ui.ById<TextBlock>(window, "InstallDockerState").Text.StartsWith("Docker", StringComparison.Ordinal) || Ui.ById<TextBlock>(window, "InstallDockerState").Text.StartsWith("Podman", StringComparison.Ordinal)), TimeSpan.FromSeconds(40), "Docker 상태");
                 ui.Run(() =>
                 {
                     _out.WriteLine(Ui.ById<TextBlock>(window, "InstallPcSpec").Text);

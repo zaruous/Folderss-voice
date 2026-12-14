@@ -283,7 +283,7 @@ namespace FolderssVoice.Tests
         }
     }
 
-    /// <summary>이 PC 서버(Docker · Speaches): 명령 인수·상태 해석·등록 판단. 실제 docker는 돌리지 않는다.</summary>
+    /// <summary>이 PC 서버(Docker/Podman · Speaches): 명령 인수·상태 해석·등록 판단. 실제 docker는 돌리지 않는다.</summary>
     public class SpeachesServerTests
     {
         [Fact]
@@ -294,6 +294,32 @@ namespace FolderssVoice.Tests
             Assert.Equal(new[] { "start", "speaches" }, SpeachesServer.StartArguments());
             Assert.Equal(new[] { "stop", "speaches" }, SpeachesServer.StopArguments());
             Assert.Equal(new[] { "ps", "-a", "--filter", "name=^speaches$", "--format", "{{.Names}}|{{.State}}" }, SpeachesServer.PsArguments());
+        }
+
+        [Fact]
+        public void Podman_CdiGpuAndInfoFormat()
+        {
+            Assert.Equal(new[] { "run", "-d", "--name", "speaches", "--device", "nvidia.com/gpu=all", "--restart", "unless-stopped", "-p", "127.0.0.1:8000:8000",
+                "-v", "speaches-hf-cache:/home/ubuntu/.cache/huggingface/hub", "ghcr.io/speaches-ai/speaches:latest-cuda" }, SpeachesServer.RunArguments(ContainerEngine.Podman));
+            Assert.Equal(new[] { "info", "--format", "{{.Version.Version}}" }, SpeachesServer.InfoArguments(ContainerEngine.Podman));
+            Assert.Equal(new[] { "info", "--format", "{{.ServerVersion}}" }, SpeachesServer.InfoArguments(ContainerEngine.Docker));
+            Assert.Equal("--device", SpeachesServer.StartOrRunArguments(ContainerState.Missing, ContainerEngine.Podman)[4]);
+            Assert.Equal("podman", SpeachesServer.Command(ContainerEngine.Podman));
+            Assert.Equal("docker", SpeachesServer.Command(ContainerEngine.Docker));
+        }
+
+        [Theory]
+        // docker 설치·실행, docker 설치, podman 설치·실행, podman 설치 → 고를 엔진(null: 둘 다 없음)
+        [InlineData(true, true, true, true, ContainerEngine.Docker)]     // 둘 다 돌면 Docker
+        [InlineData(true, false, true, true, ContainerEngine.Podman)]    // Docker 꺼짐, Podman 돎
+        [InlineData(false, false, true, true, ContainerEngine.Podman)]   // Podman만
+        [InlineData(false, false, true, false, ContainerEngine.Podman)]  // Podman만, machine 꺼짐
+        [InlineData(true, false, true, false, ContainerEngine.Docker)]   // 둘 다 꺼짐 → Docker 안내
+        [InlineData(true, false, false, false, ContainerEngine.Docker)]
+        [InlineData(false, false, false, false, null)]
+        public void ChooseEngine(bool dockerInstalled, bool dockerRunning, bool podmanInstalled, bool podmanRunning, ContainerEngine? expected)
+        {
+            Assert.Equal(expected, SpeachesServer.ChooseEngine(dockerInstalled, dockerRunning, podmanInstalled, podmanRunning));
         }
 
         [Fact]
@@ -308,7 +334,7 @@ namespace FolderssVoice.Tests
         [Fact]
         public void NoDeleteCommands()
         {
-            foreach (var args in new[] { SpeachesServer.RunArguments(), SpeachesServer.StartArguments(), SpeachesServer.StopArguments(), SpeachesServer.InfoArguments(), SpeachesServer.PsArguments(), SpeachesServer.LogsArguments(1) })
+            foreach (var args in new[] { SpeachesServer.RunArguments(), SpeachesServer.RunArguments(ContainerEngine.Podman), SpeachesServer.InfoArguments(ContainerEngine.Podman), SpeachesServer.StartArguments(), SpeachesServer.StopArguments(), SpeachesServer.InfoArguments(), SpeachesServer.PsArguments(), SpeachesServer.LogsArguments(1) })
                 Assert.DoesNotContain(args, a => a == "rm" || a == "rmi" || a == "--rm" || a == "prune");
         }
 
