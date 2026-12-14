@@ -141,8 +141,11 @@ namespace FolderssVoice.Core
         public const double SpeakersGood = 0.5, SpeakersCaution = 1.0;
 
         // ── Whisper large 서버(Docker Speaches) ──
-        /// <summary>NVIDIA GPU 전용 메모리 권장(large-v3 float16 약 3~4GB + 여유). 이보다 적으면 주의, NVIDIA가 아니면 부족.</summary>
-        public const long ServerGpuMemory = 6 * GB;
+        /// <summary>
+        /// NVIDIA GPU 전용 메모리 권장(large-v3 float16 약 3~4.5GB + 여유). 이보다 적으면 주의, NVIDIA가 아니면 부족.
+        /// 6GB 카드는 DXGI가 5.8GB 안팎으로 보고하므로(예: RTX 4050) 6GB가 아닌 5.5GB로 잡는다.
+        /// </summary>
+        public const long ServerGpuMemory = 11 * GB / 2;
 
         public static readonly ModelNeed Zipformer = new ModelNeed { Key = "ko-streaming", Name = "한국어 스트리밍 Zipformer", Use = ModelUse.Realtime, MinCores = RecommendedCores, MinFreeMemory = ZipformerMemory };
         public static readonly ModelNeed WhisperSmall = new ModelNeed { Key = "whisper-small", Name = "Whisper small", Use = ModelUse.Refine, MinCores = RecommendedCores, MinFreeMemory = WhisperSmallMemory };

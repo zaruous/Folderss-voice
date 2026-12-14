@@ -395,7 +395,7 @@ namespace FolderssVoice
             int dash = head.IndexOf(" — ", StringComparison.Ordinal);
             _serverGpu.Text = "GPU 판정: " + v.Short + " — " + (dash > 0 ? head.Substring(0, dash) : head);
             _serverGpuDot.Fill = FitBrush(v.Level);
-            ((FrameworkElement)_serverGpu.Parent).ToolTip = v.Reason + "\n기준: NVIDIA GPU, 전용 메모리 " + SpecCheck.Size(SpecCheck.ServerGpuMemory) + " 이상 권장(large-v3 float16 약 3~4GB + 여유). 이 PC GPU 기준 판정만 보입니다.";
+            ((FrameworkElement)_serverGpu.Parent).ToolTip = v.Reason + "\n기준: NVIDIA GPU, 6GB급 카드(보고값 " + SpecCheck.Size(SpecCheck.ServerGpuMemory) + ") 이상 권장(large-v3 float16 약 3~4GB + 여유). 이 PC GPU 기준 판정만 보입니다.";
         }
 
         private bool IsDockerServerRegistered()

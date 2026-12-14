@@ -134,6 +134,8 @@ namespace FolderssVoice.Tests
         {
             Assert.Equal(Fit.Good, SpecCheck.JudgeServerGpu(ThisPc()).Level);
             var pc = ThisPc();
+            pc.GpuMemory = 5800L * MB;                                              // RTX 4050 6GB — DXGI가 약 5.8GB로 보고
+            Assert.Equal(Fit.Good, SpecCheck.JudgeServerGpu(pc).Level);
             pc.GpuMemory = 4 * GB;
             Assert.Equal(Fit.Caution, SpecCheck.JudgeServerGpu(pc).Level);
             pc.GpuVendorId = 0x1002;
