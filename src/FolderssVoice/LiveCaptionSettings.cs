@@ -288,7 +288,7 @@ namespace FolderssVoice
             var watch = Stopwatch.StartNew();
             try
             {
-                using (var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) })
+                using (var http = ProxyHttp.Create(TimeSpan.FromSeconds(30)))
                 {
                     string text = await new OpenAiTranscriber(http, api.Endpoint, api.Model, ContentLanguage.ForServer(language), api.ApiKey).RecognizeAsync(new float[16000], 16000, cancel).ConfigureAwait(false);
                     return "정상: " + ApiEndpoint.HostOf(api.Endpoint) + " " + watch.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + "초에 응답"

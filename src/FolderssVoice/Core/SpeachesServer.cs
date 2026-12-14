@@ -77,7 +77,8 @@ namespace FolderssVoice.Core
         /// 컨테이너가 없을 때 만들고 시작: GPU 전체, 다시 시작 정책, 127.0.0.1:8000, 모델 캐시 볼륨.
         /// GPU: Docker는 --gpus all, Podman은 CDI 장치(nvidia.com/gpu=all — podman machine 안에 CDI 명세가 있어야 함).
         /// </summary>
-        public static string[] RunArguments(ContainerEngine engine = ContainerEngine.Docker, SpeachesPrecision precision = SpeachesPrecision.Float16)
+        /// <param name="proxyUrl">컨테이너 안에서 Hugging Face로 모델을 받을 때 쓸 프록시(<see cref="ContainerProxyUrl"/>). null이면 직접 연결.</param>
+        public static string[] RunArguments(ContainerEngine engine = ContainerEngine.Docker, SpeachesPrecision precision = SpeachesPrecision.Float16, string proxyUrl = null)
         {
             string[] gpu = engine == ContainerEngine.Podman ? new[] { "--device", "nvidia.com/gpu=all" } : new[] { "--gpus", "all" };
             string compute = ComputeTypeOf(precision);
@@ -86,11 +87,24 @@ namespace FolderssVoice.Core
             {
                 "--restart", "unless-stopped",
                 "-p", "127.0.0.1:" + PortOf(precision) + ":" + Port
-            }).Concat(compute == null ? new string[0] : new[] { "-e", "WHISPER__COMPUTE_TYPE=" + compute }).Concat(new[]
+            }).Concat(compute == null ? new string[0] : new[] { "-e", "WHISPER__COMPUTE_TYPE=" + compute })
+            .Concat(proxyUrl == null ? new string[0] : new[] { "-e", "HTTP_PROXY=" + proxyUrl, "-e", "HTTPS_PROXY=" + proxyUrl, "-e", "NO_PROXY=localhost,127.0.0.1" }).Concat(new[]
             {
                 "-v", Volume + ":/home/ubuntu/.cache/huggingface/hub",
                 Image
             }).ToArray();
+        }
+
+        /// <summary>
+        /// Windows 프록시 주소 → 컨테이너에 넣을 주소. 컨테이너 안의 127.0.0.1은 컨테이너 자신이라 이 PC를 가리키는 이름으로 바꾸고,
+        /// 주소에 든 자격 증명은 넘기지 않는다(환경 변수는 docker inspect로 보임). null이면 null.
+        /// </summary>
+        public static string ContainerProxyUrl(Uri proxy, ContainerEngine engine)
+        {
+            if (proxy == null)
+                return null;
+            string host = proxy.IsLoopback ? (engine == ContainerEngine.Podman ? "host.containers.internal" : "host.docker.internal") : proxy.Host;
+            return new UriBuilder(proxy.Scheme, host, proxy.Port).Uri.GetLeftPart(UriPartial.Authority);
         }
 
         public static string[] StartArguments(SpeachesPrecision precision = SpeachesPrecision.Float16) { return new[] { "start", ContainerNameOf(precision) }; }

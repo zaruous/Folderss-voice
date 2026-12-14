@@ -344,6 +344,28 @@ namespace FolderssVoice.Tests
         }
 
         [Theory]
+        [InlineData(null, ContainerEngine.Docker, null)]
+        [InlineData("http://proxy.corp:8080/", ContainerEngine.Docker, "http://proxy.corp:8080")]
+        [InlineData("http://127.0.0.1:3128", ContainerEngine.Docker, "http://host.docker.internal:3128")]   // 컨테이너 안 127.0.0.1은 컨테이너 자신
+        [InlineData("http://localhost:3128", ContainerEngine.Podman, "http://host.containers.internal:3128")]
+        [InlineData("http://user:secret@proxy.corp:8080", ContainerEngine.Docker, "http://proxy.corp:8080")]   // 자격 증명은 넘기지 않음(docker inspect로 보임)
+        public void ContainerProxyUrl(string proxy, ContainerEngine engine, string expected)
+        {
+            Assert.Equal(expected, SpeachesServer.ContainerProxyUrl(proxy == null ? null : new Uri(proxy), engine));
+        }
+
+        [Fact]
+        public void RunArguments_ProxyEnv()
+        {
+            var args = SpeachesServer.RunArguments(ContainerEngine.Docker, SpeachesPrecision.Int8, "http://proxy.corp:8080");
+            Assert.Equal(new[] { "run", "-d", "--name", "speaches-int8", "--gpus", "all", "--restart", "unless-stopped", "-p", "127.0.0.1:8002:8000",
+                "-e", "WHISPER__COMPUTE_TYPE=int8",
+                "-e", "HTTP_PROXY=http://proxy.corp:8080", "-e", "HTTPS_PROXY=http://proxy.corp:8080", "-e", "NO_PROXY=localhost,127.0.0.1",
+                "-v", "speaches-hf-cache:/home/ubuntu/.cache/huggingface/hub", "ghcr.io/speaches-ai/speaches:latest-cuda" }, args);
+            Assert.DoesNotContain(SpeachesServer.RunArguments(ContainerEngine.Docker, SpeachesPrecision.Int8, null), a => a.Contains("PROXY"));
+        }
+
+        [Theory]
         // docker 설치·실행, docker 설치, podman 설치·실행, podman 설치 → 고를 엔진(null: 둘 다 없음)
         [InlineData(true, true, true, true, ContainerEngine.Docker)]     // 둘 다 돌면 Docker
         [InlineData(true, false, true, true, ContainerEngine.Podman)]    // Docker 꺼짐, Podman 돎

@@ -1,5 +1,6 @@
 using System;
 using System.Net.Http;
+using FolderssVoice.Core;
 using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
@@ -54,19 +55,20 @@ namespace FolderssVoice
 
     /// <summary>
     /// 함께 쓰는 HttpClient(소켓을 아끼려고 프로세스에 하나씩). 예전에는 화면마다 따로 만들었다.
+    /// Windows 프록시·인증 프록시는 본체와 같게 <see cref="ProxyHttp"/>로.
     /// </summary>
     internal static class SharedHttp
     {
         private static readonly Lazy<HttpClient> _downloads = new Lazy<HttpClient>(() =>
         {
             // 모델 내려받기: 수백 MB라 제한 시간은 두지 않고 취소로 멈춘다
-            var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+            var http = ProxyHttp.Create(Timeout.InfiniteTimeSpan);
             http.DefaultRequestHeaders.UserAgent.ParseAdd("FolderssVoice/1.0");
             return http;
         });
 
         private static readonly Lazy<HttpClient> _requests = new Lazy<HttpClient>(() =>
-            new HttpClient { Timeout = TimeSpan.FromSeconds(30) });     // 실시간 자막 말 조각 하나(최대 12초)에 충분
+            ProxyHttp.Create(TimeSpan.FromSeconds(30)));     // 실시간 자막 말 조각 하나(최대 12초)에 충분
 
         public static HttpClient Downloads { get { return _downloads.Value; } }
         public static HttpClient Requests { get { return _requests.Value; } }

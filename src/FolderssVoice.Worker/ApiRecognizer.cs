@@ -8,7 +8,7 @@ namespace FolderssVoice.Worker
     /// <summary>녹음 후 자막에서 외부 서버로 받아쓰기. 요청 형식은 실시간 자막과 같은 <see cref="OpenAiTranscriber"/>를 쓴다.</summary>
     internal sealed class ApiRecognizer : Program.IRecognizer
     {
-        private readonly HttpClient _http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+        private readonly HttpClient _http = ProxyHttp.Create(TimeSpan.FromMinutes(5));
         private readonly OpenAiTranscriber _client;
 
         public ApiRecognizer(string url, string model, string language, string apiKey)

@@ -332,7 +332,10 @@ namespace FolderssVoice
         private SpeachesPrecision SelectedPrecision { get { return (_serverPrecision?.SelectedItem as ComboBoxItem)?.Tag is SpeachesPrecision p ? p : SpeachesPrecision.Float16; } }
         private CancellationTokenSource _dockerWork, _dockerChecking;
         private SpeachesStatus _dockerStatus;
-        private static readonly HttpClient DockerHttp = new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+        /// <summary>127.0.0.1의 컨테이너에만 묻는다 — 회사 프록시로 새지 않게 프록시를 쓰지 않는다.</summary>
+        private static readonly HttpClient DockerHttp = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+        /// <summary>컨테이너 안에서 모델을 받는 곳(프록시 계산용).</summary>
+        private static readonly Uri HuggingFace = new Uri("https://huggingface.co/");
 
         private void BuildDockerServer(Panel panel)
         {
@@ -524,8 +527,12 @@ namespace FolderssVoice
             var precision = s.Precision;
             string container = SpeachesServer.ContainerNameOf(precision);
             string command = SpeachesServer.Command(engine);
+            // 컨테이너 안에서 모델 받을 때 쓸 프록시: Windows 프록시(본체와 같은 기준). 컨테이너를 만들 때만 넣을 수 있다.
+            string proxy = create ? SpeachesServer.ContainerProxyUrl(ProxyHttp.SystemProxyFor(HuggingFace), engine) : null;
             string detail = create
-                ? SpeachesServer.DisplayName(engine) + " 이미지(" + SpeachesServer.Image + ")와 large-v3 모델을 받습니다(" + SpeachesServer.DownloadSizeText + "), 계산 형식 " + (SpeachesServer.ComputeTypeOf(precision) ?? "float16") + ". 컨테이너 '" + container + "'는 127.0.0.1:" + SpeachesServer.PortOf(precision) + "에만 열고 GPU 전체를 씁니다. PC를 켜면 다시 시작합니다(unless-stopped)."
+                ? SpeachesServer.DisplayName(engine) + " 이미지(" + SpeachesServer.Image + ")와 large-v3 모델을 받습니다(" + SpeachesServer.DownloadSizeText + "), 계산 형식 " + (SpeachesServer.ComputeTypeOf(precision) ?? "float16") + ". 컨테이너 '" + container + "'는 127.0.0.1:" + SpeachesServer.PortOf(precision) + "에만 열고 GPU 전체를 씁니다. PC를 켜면 다시 시작합니다(unless-stopped).\n"
+                    + "모델 받기 프록시: " + (proxy ?? "없음(직접 연결)") + " — Windows 프록시 설정 기준. 인증(로그인) 프록시·SSL 검사 프록시는 지원하지 않습니다.\n"
+                    + "이미지 받기는 " + (engine == ContainerEngine.Podman ? "podman machine" : "Docker Desktop") + " 자체 프록시 설정을 따릅니다."
                 : "멈춰 있는 컨테이너 '" + container + "'를 시작하고, large-v3 모델이 없으면 받습니다(약 3GB).";
             if (!ConfirmDialog.Show(Window.GetWindow(_dockerStart), "이 PC 서버 설치·시작", create ? "Whisper large-v3 GPU 서버를 설치하고 시작할까요?" : "Whisper large-v3 GPU 서버를 시작할까요?", detail, create ? "설치·시작" : "시작"))
                 return;
@@ -533,13 +540,16 @@ namespace FolderssVoice
             UpdateDockerButtons();
             try
             {
-                var args = SpeachesServer.StartOrRunArguments(s.Container, engine, precision);
+                var args = create ? SpeachesServer.RunArguments(engine, precision, proxy) : SpeachesServer.StartOrRunArguments(s.Container, engine, precision);
                 if (args != null)
                 {
                     _dockerResult.Text = create ? "이미지 받고 컨테이너 만드는 중…(수 분~수십 분)" : "컨테이너 시작 중…";
                     var r = await DockerCli.RunAsync(engine, args, TimeSpan.FromMinutes(90), cts.Token, line => ShowDockerLine(cts, line));
                     if (!r.Ok)
                         throw new InvalidOperationException(command + " " + args[0] + " 실패: " + r.Message
+                            + (create ? " — 이미지를 못 받았다면 프록시를 확인하세요: " + (engine == ContainerEngine.Podman
+                                ? "HTTPS_PROXY 환경 변수를 설정한 뒤 podman machine stop·start."
+                                : "Docker Desktop 설정 > Resources > Proxies.") : "")
                             + (engine == ContainerEngine.Podman && create ? " — Podman GPU는 podman machine 안에 nvidia-container-toolkit 설치와 CDI 명세(nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml)가 필요합니다." : ""));
                 }
                 // 서버가 응답할 때까지(최대 10분) — 로그 마지막 줄을 보인다
@@ -567,7 +577,7 @@ namespace FolderssVoice
                     }
                     using (var response = await post)
                         if (!response.IsSuccessStatusCode)
-                            throw new InvalidOperationException("모델 받기 요청 실패: " + (int)response.StatusCode + " " + response.ReasonPhrase);
+                            throw new InvalidOperationException("모델 받기 요청 실패: " + (int)response.StatusCode + " " + response.ReasonPhrase + ModelProxyHint(container, command));
                 }
                 _dockerResult.Text = "서버가 준비됐습니다" + (IsDockerServerRegistered() ? "." : " — [외부 서버에 등록]하면 고를 수 있습니다.");
             }
@@ -585,6 +595,14 @@ namespace FolderssVoice
                 UpdateDockerButtons();
                 CheckDocker();
             }
+        }
+
+        /// <summary>컨테이너 안에서 Hugging Face에 못 닿았을 때 안내(프록시는 컨테이너를 만들 때 고정된다).</summary>
+        private static string ModelProxyHint(string container, string command)
+        {
+            return " — 컨테이너가 Hugging Face에 접속하지 못했을 수 있습니다(" + command + " logs " + container + "로 확인). "
+                + "프록시는 컨테이너를 만들 때 Windows 프록시 설정으로 정해지므로, 그 뒤 프록시를 바꿨거나 프록시 적용 전에 만든 컨테이너면 "
+                + command + " rm " + container + "로 지우고 [설치·시작]을 다시 누르세요. 인증·SSL 검사 프록시는 지원하지 않습니다.";
         }
 
         private async void StopDockerServer()
